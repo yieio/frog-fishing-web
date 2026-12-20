@@ -26,7 +26,7 @@ footer{bottom:5vh;left:50%;transform:translateX(-50%);white-space:nowrap;pointer
 #safeProbe{position:fixed;left:-10px;bottom:0;width:0;height:0;height:env(safe-area-inset-bottom,0px);height:var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));pointer-events:none;visibility:hidden}
 #safeTopProbe{position:fixed;left:-10px;top:0;width:0;height:0;height:env(safe-area-inset-top,0px);height:var(--safe-area-inset-top, env(safe-area-inset-top, 0px));pointer-events:none;visibility:hidden}
 @media(max-width:660px){footer{font-size:12px}footer span{display:none}h1{font-size:22px}button{padding:9px}}
-@media(max-width:840px){nav{top:auto;bottom:13vh}header{top:2vh}}@media(max-width:700px){nav{display:flex;flex-wrap:wrap;justify-content:end}nav button{padding:8px;font-size:12px;margin:2px}}#jump{color:#143f32;background:#def8a9;font-weight:bold}button:disabled{opacity:.6}#sound{pointer-events:auto;margin-top:8px;display:block;padding:6px 14px;font-size:13px}@media(max-width:990px){nav{top:auto;bottom:13vh}}@media(max-width:760px){nav{display:flex;flex-wrap:wrap;justify-content:end}nav button{margin:2px}}body.casting footer{animation:none}body.casting canvas{cursor:crosshair}/* 手机端：标题、鱼录与底部按钮/贴片摇杆；静置后全部隐藏 */
+@media(max-width:840px){nav{top:auto;bottom:13vh}header{top:2vh}}@media(max-width:700px){nav{display:flex;flex-wrap:wrap;justify-content:end}nav button{padding:8px;font-size:12px;margin:2px}}#jump{color:#143f32;background:#def8a9;font-weight:bold}#hop{color:#143f32;background:#f3ffd0;font-weight:bold}button:disabled{opacity:.6}#sound{pointer-events:auto;margin-top:8px;display:block;padding:6px 14px;font-size:13px}@media(max-width:990px){nav{top:auto;bottom:13vh}}@media(max-width:760px){nav{display:flex;flex-wrap:wrap;justify-content:end}nav button{margin:2px}}body.casting footer{animation:none}body.casting canvas{cursor:crosshair}body.aiming canvas{cursor:crosshair}/* 手机端：标题、鱼录与底部按钮/贴片摇杆；静置后全部隐藏 */
 #msmall{display:none}#toast{display:none}#mbar{display:none}#stick{display:none}
 /* 小工具风格界面：PC 与手机共用同一套标题与按钮；手机端额外启用摇杆、静置隐藏与安全区。 */
 body.mini-ui{overscroll-behavior:none;overflow:hidden}
@@ -44,6 +44,8 @@ body.mini-ui #mbar .mgroup{display:flex;flex-direction:column;align-items:flex-s
 body.mini-ui #mbar .mgroup button+button{margin-top:8px}
 body.mini-ui #mbar button{pointer-events:auto;padding:10px 15px;font-size:14px;border-radius:24px;min-width:64px;line-height:1.1;touch-action:manipulation}
 body.mini-ui #mbar #mFish{color:#143f32;background:#def8a9;font-weight:bold;border-color:#fff8}
+body.mini-ui #mbar #mHop{color:#143f32;background:#def8a9;font-weight:bold;border-color:#fff8}
+body.mini-ui #mbar #mHop:disabled{background:#def8a980}
 /* PC 网页版：沿用同套按钮与文案，按钮右侧显示快捷键字母，不显示摇杆 */
 body.mini-ui:not(.mobile) header{padding:calc(18px + var(--safe-area-inset-top,0px)) calc(24px + var(--safe-area-inset-right,0px)) 0 calc(24px + var(--safe-area-inset-left,0px))}
 body.mini-ui:not(.mobile) header h1{font-size:36px;margin:6px 0 4px}
@@ -54,7 +56,7 @@ body.mini-ui:not(.mobile) #mbar{left:calc(24px + var(--safe-area-inset-left,0px)
 body.mini-ui:not(.mobile) #mbar button{padding:12px 18px;font-size:15px}
 @media(hover:hover) and (pointer:fine){
  body.mini-ui:not(.mobile) button[data-key]::after{content:attr(data-key);display:inline-block;margin-left:7px;min-width:19px;padding:1px 5px;border-radius:6px;font:bold 11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:0;text-align:center;vertical-align:1px;color:#e3ffca;background:#ffffff1f;border:1px solid #ffffff5c}
- body.mini-ui:not(.mobile) #mFish[data-key]::after{color:#143f32;background:#143f3218;border-color:#143f3255}
+ body.mini-ui:not(.mobile) #mFish[data-key]::after,body.mini-ui:not(.mobile) #mHop[data-key]::after{color:#143f32;background:#143f3218;border-color:#143f3255}
 }
 /* 手机端专属：摇杆、静置隐藏、遛鱼隐藏 */
 body.mini-ui.mobile #stick{display:block;position:fixed;width:132px;height:132px;left:0;top:0;opacity:0;pointer-events:none;touch-action:none;z-index:6;transition:opacity .16s ease}
@@ -71,9 +73,9 @@ body.mini-ui.mobile.fight-ui #journal,body.mini-ui.mobile.fight-ui #mbar button{
 <body class="mini-ui">
 <canvas></canvas><canvas id="surface"></canvas>
 <header><small>RIVER STUDIES　/　K1</small><small id="msmall">Finishing Frog</small><h1>青蛙钓鱼</h1><b id="reach">竹林曲流　·　第 1 段</b><button id="sound" data-key="M" aria-keyshortcuts="M" aria-pressed="false">♪ 环境声</button><button id="journal" data-key="B" aria-keyshortcuts="B">鱼录</button></header>
-<nav><button id="jump">J 起跳</button> <button id="pose">F 钓鱼</button> <button id="lens">中景</button> <button id="view">正俯 90°</button> <button id="nextReach">下一段 ›</button> <button id="debug">接缝</button> <button id="auto">顺流中</button> <button id="pause">Ⅱ 暂停</button></nav>
-<footer>F 钓鱼　<span>方向键 / WASD　空格加速</span>　J 起跳 / 上叶　下一段切换河段</footer>
-<div id="mbar"><div class="mgroup"><button id="mSwim" data-key="J" aria-keyshortcuts="J">自游泳</button><button id="mDrift" data-key="C" aria-keyshortcuts="C">漂流</button></div><button id="mFish" data-key="F" aria-keyshortcuts="F">钓鱼</button></div>
+<nav><button id="jump">J 起跳</button> <button id="hop">K 跳荷叶</button> <button id="pose">F 钓鱼</button> <button id="lens">中景</button> <button id="view">正俯 90°</button> <button id="nextReach">下一段 ›</button> <button id="debug">接缝</button> <button id="auto">顺流中</button> <button id="pause">Ⅱ 暂停</button></nav>
+<footer>F 钓鱼　<span>方向键 / WASD　空格加速</span>　J 起跳 / 上叶　K 跳荷叶　下一段切换河段</footer>
+<div id="mbar"><div class="mgroup"><button id="mSwim" data-key="J" aria-keyshortcuts="J">自游泳</button><button id="mDrift" data-key="C" aria-keyshortcuts="C">漂流</button></div><div class="mcenter"><button id="mHop" data-key="K" aria-keyshortcuts="K" aria-pressed="false">跳荷叶</button></div><button id="mFish" data-key="F" aria-keyshortcuts="F">钓鱼</button></div>
 <div id="stick" aria-hidden="true"><div id="stickBase"></div><div id="stickKnob"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="boot" role="status">正在准备河面…</div>
@@ -1557,7 +1559,7 @@ const keys=new Set(),wake=[],fish=[]
 let x=590,y=mid(x),vx=0,vy=0,angle=0,cx=x,cy=y,zoom=1,t=0,last=0,next=0
 let paused=false,pointer=null,cruise=false
 $('#auto').textContent='自由停留'
-function clear(){keys.clear();pointer=null;cancelCharge();resetStick()}
+function clear(){keys.clear();pointer=null;cancelCharge();resetStick();if(typeof cancelAim==='function')cancelAim()}
 onblur=clear
 onkeydown=e=>{
  if(notes.open){
@@ -1570,6 +1572,15 @@ onkeydown=e=>{
  if(e.code==='KeyM'&&!e.repeat){$('#sound').click();return}
  if(e.code==='KeyP'&&!e.repeat)$('#pause').click()
  if(paused)return
+ if(typeof aimActive==='function'&&aimActive()){
+  if(e.code==='Escape'||e.code==='KeyK'){e.preventDefault();cancelAim()}
+  return
+ }
+ if(typeof hopActive==='function'&&hopActive()){
+  if(/^(Arrow|Key[WASDJKCF]|Space)/.test(e.code))e.preventDefault()
+  return
+ }
+ if(e.code==='KeyK'&&!e.repeat){toggleAim();return}
  if(e.code==='KeyJ'&&!e.repeat)toggleWater()
  if(e.code==='KeyC'&&!e.repeat){$('#auto').click();return}
  if(e.code==='KeyF'&&!e.repeat)toggleFishing()
@@ -1590,6 +1601,9 @@ function worldPoint(e){
 }
 surface.onpointerdown=e=>{
  if(paused||e.button!==0||(!mobile&&!e.isPrimary))return
+ if(typeof aimActive==='function'&&aimActive()){
+  surface.setPointerCapture(e.pointerId);aimPointerDown(e);return
+ }
  if(mobile){
   if(fishing){
    if(rig.input!=null&&rig.input!==e.pointerId)return
@@ -1604,6 +1618,7 @@ surface.onpointerdown=e=>{
 }
 surface.onpointermove=e=>{
  if(paused)return
+ if(typeof aimActive==='function'&&aimActive()){aimPointerMove(e);return}
  if(mobile){
   if(fishing)pointRod(e)
   else moveFloatStick(e)
@@ -1614,11 +1629,13 @@ surface.onpointermove=e=>{
  else if(pointer?.pointerId===e.pointerId)pointer=e
 }
 surface.onpointerup=e=>{
+ if(typeof aimActive==='function'&&aimActive()){aimPointerUp(e);return}
  if(mobile&&!fishing){endFloatStick(e);return}
  if(pointer?.pointerId===e.pointerId)pointer=null
  releaseCast(e.pointerId,e)
 }
 surface.onpointercancel=surface.onlostpointercapture=e=>{
+ if(typeof aimActive==='function'&&aimActive()){aimPointerCancel(e);return}
  if(pointer?.pointerId===e.pointerId)pointer=null
  if(rig.input===e.pointerId)cancelCharge()
  if(stick.id===e.pointerId)resetStick()
@@ -1627,6 +1644,7 @@ $('#pause').onclick=e=>{clear();paused=!paused;e.target.textContent=paused?'▶ 
 $('#auto').onclick=e=>{cruise=!cruise;e.target.textContent=cruise?'顺流中':'自由停留'}
 function update(dt){
  t+=dt
+ if(typeof updateJump==='function')updateJump(dt)
  if(window.pondAudio){pondAudio.setTheme(theme(Math.floor(x/L)));pondAudio.setFocus(rig.state==='fight')}
  const axis=(a,b)=>Number(keys.has('Arrow'+a)||keys.has('Key'+b))
  let dx=axis('Right','D')-axis('Left','A'),dy=axis('Down','S')-axis('Up','W')
@@ -1637,6 +1655,9 @@ function update(dt){
    const ease=1-Math.exp(-dt*ctrl.response)
    vx+=(dx-vx)*ease;vy+=(dy-vy)*ease;x+=vx*dt;y+=vy*dt
   }else{vx*=Math.exp(-11*dt);vy*=Math.exp(-11*dt);x+=vx*dt;y+=vy*dt}
+ }else if(typeof jumpBusy==='function'&&jumpBusy()){
+  vx=vy=0
+  if(swim.mode==='jump')swimStep(dt,0,0)
  }else{
   const boost=keys.has('Space')||pointer
   if(pointer){const p=worldPoint(pointer);dx=p.x-x;dy=p.y-y}
@@ -1669,7 +1690,8 @@ function update(dt){
  const s=hypot(vx,vy)
  if(!fishing&&s>ctrl.turnThreshold){const turn=atan2(vy,vx)-angle;angle+=atan2(sin(turn),cos(turn))*(1-Math.exp(-ctrl.turnResponse*dt))}
  const follow=1-Math.exp(-ctrl.cameraResponse*dt)
- cx+=(x+vx*ctrl.lookAhead-cx)*follow;cy+=(y+vy*ctrl.lookAhead-cy)*follow
+ const cam=typeof aimCamera==='function'?aimCamera():null
+ cx+=((cam?cam.x:x+vx*ctrl.lookAhead)-cx)*follow;cy+=((cam?cam.y:y+vy*ctrl.lookAhead)-cy)*follow
  const w=canvas.width/zoom/2,h=canvas.height/zoom/projection/2
  stream();cy=clamp(cy,h,H-h)
  if(swim.mode==="pad"&&s>8&&t>=next){wake.push({x:x-32*playerScale*cos(angle),y:y-32*playerScale*sin(angle),t,angle});next=t+25/(s+24)}
@@ -1715,6 +1737,7 @@ function paint(){
  if(fishing){drawTarget();drawLineAndFloat()}
  if(swim.mode==="jump")drawPlayer()
  drawShadows()
+ if(typeof drawAim==='function')drawAim()
 }
 // 本地预览存储适配：普通浏览器使用 localStorage；被禁用时退回内存存储。
 (function(){
@@ -2103,7 +2126,7 @@ function toggleWater(){
 }
 $('#jump').onclick=toggleWater
 function ripple(a,b,size,drops){swim.rings.push({a,b,size,time:t,drops})}
-function progress(){return clamp((swim.age-waterConfig.windup)/waterConfig.flight,0,1)}
+function progress(){return clamp((swim.age-waterConfig.windup)/(swim.flightDur||waterConfig.flight),0,1)}
 function swimStep(dt,dx,dy){
  const w=swim,k=waterConfig
  const prev=progress()
@@ -2111,22 +2134,29 @@ function swimStep(dt,dx,dy){
  if(w.mode==='jump'){
   const p=progress()
   if(!prev&&p>0){
-   if(hypot(dx,dy)>1)w.dir=atan2(dy,dx)
-   // Turn away from the bank if the takeoff would land on dry ground.
-   const a=x+cos(w.dir)*k.launch*k.flight,b=y+sin(w.dir)*k.launch*k.flight
-   if(b<bank(a,-1)+27||b>bank(a,1)-27)w.dir=atan2(mid(x)-y,cos(w.dir)*90)
-   w.endX=w.px+cos(w.dir)*k.launch*k.flight
-   w.endY=w.py+sin(w.dir)*k.launch*k.flight
-   w.target=landingLeaf(w.endX,w.endY,t+(1-p)*k.flight)
+   if(w.aimTarget){
+    const ax=w.aimX!=null?w.aimX:w.aimTarget.x,ay=w.aimY!=null?w.aimY:w.aimTarget.y
+    w.dir=atan2(ay-w.py,ax-w.px)
+    w.endX=ax;w.endY=ay;w.target=w.aimTarget
+   }else{
+    if(hypot(dx,dy)>1)w.dir=atan2(dy,dx)
+    // Turn away from the bank if the takeoff would land on dry ground.
+    const a=x+cos(w.dir)*k.launch*k.flight,b=y+sin(w.dir)*k.launch*k.flight
+    if(b<bank(a,-1)+27||b>bank(a,1)-27)w.dir=atan2(mid(x)-y,cos(w.dir)*90)
+    w.endX=w.px+cos(w.dir)*k.launch*k.flight
+    w.endY=w.py+sin(w.dir)*k.launch*k.flight
+    w.target=landingLeaf(w.endX,w.endY,t+(1-p)*k.flight)
+   }
    ripple(w.px,w.py,32);sfx('jump')
   }
   if(!p){vx=vy=0;return}
   const aim=smooth(p)
-  const nx=w.px+(w.endX-w.px)*p+(w.target?w.target.x-w.endX:0)*aim
-  const ny=w.py+(w.endY-w.py)*p+(w.target?w.target.y-w.endY:0)*aim
+  const aimTX=w.aimX!=null?w.aimX:w.target?w.target.x:0,aimTY=w.aimY!=null?w.aimY:w.target?w.target.y:0
+  const nx=w.px+(w.endX-w.px)*p+(w.target?aimTX-w.endX:0)*aim
+  const ny=w.py+(w.endY-w.py)*p+(w.target?aimTY-w.endY:0)*aim
   vx=(nx-x)/dt;vy=(ny-y)/dt;x=nx;y=ny
   if(p>=1){
-   if(w.target){mountLeaf(w.target,false);return}
+   if(w.target){const landed=w.target;mountLeaf(landed,false);if(typeof onHopLanded==='function')onHopLanded(landed);return}
    vx*=.54;vy*=.54;w.phase=.56;w.power=1
    setMode('water');ripple(x,y,64);sfx('splash')
   }
@@ -4528,6 +4558,513 @@ drawSubmerged=function(){baseDrawSubmerged();drawTadpoles()}
 const baseUpdateFish=updateFish
 updateFish=function(dt){baseUpdateFish(dt);updateTadpoles(dt)}
 
+// 跳荷叶：点击/按 K 出光圈，指向或拖动选落脚荷叶，松手/点击起跳；支持自动连跳与荷叶补位。
+const hopConfig={reach:waterConfig.launch*waterConfig.flight,edge:.8,snap:20,dragScale:1.8,
+ chainFlight:.38,relayDelay:.42,relayArrive:.97,camBias:.7,chainPause:.06,planRefresh:.25,edgeZone:26,edgePan:.9,maxRelay:64}
+const aim={active:false,point:{x:0,y:0},target:null,path:null,short:false,reachable:false,
+ dragId:null,dragStart:null,moved:false,lastPlan:-1,pressId:null,mouseClient:null,auto:true}
+const hop={active:false,queue:[],index:0,wait:0,relay:null,path:[]}
+const aimGuideKey='frog.river.hopguide.v1'
+let aimGuideShown=false
+function loadAimGuide(){
+ if(typeof PondStore==='undefined')return
+ const v=PondStore.getItem(aimGuideKey)
+ if(v==='1')aimGuideShown=true
+}
+loadAimGuide()
+if(typeof PondStore!=='undefined'){PondStore.prefetch(aimGuideKey);if(PondStore.onReady)PondStore.onReady(loadAimGuide)}
+const relayAngles=[0,.24,-.24,.48,-.48,.75,-.75,1.02,-1.02,1.3,-1.3,1.58,-1.58,1.87,-1.87,2.16,-2.16,2.5,-2.5,PI]
+
+function aimActive(){return aim.active}
+function hopActive(){return hop.active}
+function canStartAim(){return swim.mode==='pad'&&!fishing&&!paused&&!hop.active}
+function jumpBusy(){return aim.active||hop.active}
+function jumpLockInput(){return aim.active||hop.active}
+
+function aimMaxRadius(){
+ const w=canvas.width/zoom,h=canvas.height/zoom/projection
+ return Math.max(w*1.5,h*.6)
+}
+function leafInside(p,wx,wy){
+ const m=rocking(p,t),a=p.a+m.turn
+ const dx=(wx-p.x-m.dx)*49/p.r,dy=(wy-p.y-m.dy)*49/(p.r*m.tilt)
+ return c.isPointInPath(outline(p),dx*cos(a)+dy*sin(a),dy*cos(a)-dx*sin(a))
+}
+function leafAt(wx,wy){
+ let hit=null,hitD=Infinity,near=null,nearD=Infinity
+ c.save();c.resetTransform()
+ for(const p of localLeaves()){
+  if(p===seat||!canCarry(p))continue
+  const d=hypot(wx-p.x,wy-p.y)
+  if(leafInside(p,wx,wy)){
+   if(d<hitD){hit=p;hitD=d}
+  }else if(!hit){
+   const edge=Math.max(0,d-p.r*.92)
+   if(edge<nearD){near=p;nearD=edge}
+  }
+ }
+ c.restore()
+ if(hit)return hit
+ return near&&nearD<=hopConfig.snap?near:null
+}
+function waterPoint(u,v,margin){
+ if(!Number.isFinite(origin)||u<origin+8||u>origin+W-8)return false
+ if(v<bank(u,-1)+margin||v>bank(u,1)-margin)return false
+ if(deckAt(u,v))return false
+ return true
+}
+function segmentClear(ax,ay,bx,by,margin){
+ const n=Math.max(2,Math.ceil(hypot(bx-ax,by-ay)/48))
+ for(let i=0;i<=n;i++){
+  const q=i/n
+  if(!waterPoint(ax+(bx-ax)*q,ay+(by-ay)*q,margin))return false
+ }
+ return true
+}
+function canJumpTo(ax,ay,bx,by,targetR){
+ const d=hypot(bx-ax,by-ay)
+ if(d<.5||d>hopConfig.reach+targetR*hopConfig.edge)return false
+ return segmentClear(ax,ay,bx,by,6)
+}
+function carryLeaves(){
+ const out=[],seen=new Set()
+ for(const p of localLeaves()){
+  if(!canCarry(p)||seen.has(p))continue
+  seen.add(p);out.push(p)
+ }
+ return out
+}
+function realDijkstra(leaves,target){
+ const n=leaves.length,idx=new Map()
+ for(let i=0;i<n;i++)idx.set(leaves[i],i)
+ const start=idx.get(seat),goal=idx.get(target)
+ if(start==null||goal==null)return null
+ const dist=new Array(n).fill(Infinity),prev=new Array(n).fill(-1),done=new Array(n).fill(false)
+ dist[start]=0
+ for(let it=0;it<n;it++){
+  let u=-1
+  for(let i=0;i<n;i++)if(!done[i]&&(u<0||dist[i]<dist[u]))u=i
+  if(u<0||dist[u]===Infinity)break
+  if(u===goal)break
+  done[u]=true
+  const a=leaves[u]
+  for(let v=0;v<n;v++){
+   if(done[v]||v===u)continue
+   const b=leaves[v]
+   if(!canJumpTo(a.x,a.y,b.x,b.y,b.r))continue
+   const nd=dist[u]+10000+hypot(b.x-a.x,b.y-a.y)
+   if(nd<dist[v]){dist[v]=nd;prev[v]=u}
+  }
+ }
+ return {leaves,idx,dist,prev,start,goal}
+}
+function pathFromPrev(res,goal){
+ const {leaves,prev,start,idx}=res,path=[]
+ const startI=idx.get(seat)
+ for(let i=goal;i>=0&&i!==startI;i=prev[i]){
+  const p=leaves[i]
+  path.push({relay:false,leaf:p,x:p.x,y:p.y,r:p.r})
+  if(prev[i]===startI)break
+ }
+ return path.reverse()
+}
+function planRealPath(target){
+ const res=realDijkstra(carryLeaves(),target)
+ if(!res||!Number.isFinite(res.dist[res.goal]))return null
+ return pathFromPrev(res,res.goal)
+}
+function bestReachablePath(target){
+ const leaves=carryLeaves()
+ const res=realDijkstra(leaves,target)
+ if(!res)return null
+ let best=-1,bestD=Infinity
+ for(let i=0;i<leaves.length;i++){
+  if(i===res.start||!Number.isFinite(res.dist[i]))continue
+  const p=leaves[i],d=hypot(p.x-target.x,p.y-target.y)
+  if(d<bestD){bestD=d;best=i}
+ }
+ if(best<0)return null
+ return pathFromPrev(res,best)
+}
+// 真实荷叶之间够不着时，沿目标方向逐步插入虚线圆，用起跳荷叶补位。
+function planGreedyPath(target){
+ const path=[],seen=new Set([seat]),cells=new Set()
+ let carry=seat,cx=seat.x,cy=seat.y
+ for(let step=0;step<hopConfig.maxRelay;step++){
+  const dT=hypot(target.x-cx,target.y-cy)
+  if(canJumpTo(cx,cy,target.x,target.y,target.r)){
+   path.push({relay:false,leaf:target,x:target.x,y:target.y,r:target.r})
+   return path
+  }
+  let bestLeaf=null,bestScore=Infinity
+  for(const p of carryLeaves()){
+   if(p===carry||p===target||seen.has(p))continue
+   const d=hypot(p.x-cx,p.y-cy)
+   if(d>hopConfig.reach+p.r*hopConfig.edge)continue
+   const np=hypot(p.x-target.x,p.y-target.y)
+   if(np>dT-8)continue
+   if(!segmentClear(cx,cy,p.x,p.y,6))continue
+   const score=np+d*.12
+   if(score<bestScore){bestScore=score;bestLeaf=p}
+  }
+  if(bestLeaf){
+   seen.add(bestLeaf)
+   path.push({relay:false,leaf:bestLeaf,x:bestLeaf.x,y:bestLeaf.y,r:bestLeaf.r})
+   carry=bestLeaf;cx=bestLeaf.x;cy=bestLeaf.y
+   continue
+  }
+  const moveR=carry.r,reach=hopConfig.reach+moveR*hopConfig.edge
+  const toT=atan2(target.y-cy,target.x-cx)
+  let bestWp=null,bestGain=-Infinity
+  for(const off of relayAngles){
+   const a=toT+off
+   const wx=cx+cos(a)*reach,wy=cy+sin(a)*reach
+   const key=Math.round(wx/26)+','+Math.round(wy/26)
+   if(cells.has(key))continue
+   if(!waterPoint(wx,wy,moveR+4))continue
+   if(!segmentClear(cx,cy,wx,wy,Math.max(6,moveR*.78)))continue
+   const gain=dT-hypot(wx-target.x,wy-target.y)-Math.abs(off)*8
+   if(gain>bestGain){bestGain=gain;bestWp={x:wx,y:wy,key}}
+  }
+  if(!bestWp)return null
+  cells.add(bestWp.key)
+  path.push({relay:true,x:bestWp.x,y:bestWp.y,r:moveR,leaf:carry})
+  cx=bestWp.x;cy=bestWp.y
+ }
+ return null
+}
+function planRoute(target){
+ const real=planRealPath(target)
+ if(real)return {path:real,short:false}
+ const relay=planGreedyPath(target)
+ if(relay)return {path:relay,short:false}
+ const far=bestReachablePath(target)
+ return far?{path:far,short:true}:null
+}
+function refreshAimTarget(force){
+ if(!aim.active)return
+ const target=leafAt(aim.point.x,aim.point.y)
+ if(!force&&target===aim.target&&(aim.path||!target))return
+ aim.target=target
+ if(!target){aim.path=null;aim.short=false;aim.reachable=false;return}
+ const route=planRoute(target)
+ aim.path=route?route.path:null
+ aim.short=!!(route&&route.short)
+ aim.reachable=!!aim.path
+}
+function leafOnScreen(p){
+ const w=canvas.width/zoom,h=canvas.height/zoom/projection
+ return Math.abs(p.x-cx)<=w/2&&Math.abs(p.y-cy)<=h/2
+}
+function defaultAimPoint(){
+ const D=hopConfig.reach
+ let best=null,bestD=Infinity
+ for(const p of localLeaves()){
+  if(p===seat||!canCarry(p)||!leafOnScreen(p))continue
+  const d=hypot(p.x-x,p.y-y)
+  if(d<1)continue
+  if(d<bestD){bestD=d;best=p}
+ }
+ if(best)return {x:best.x,y:best.y,leaf:best}
+ const fx=cos(angle),fy=sin(angle)
+ return {x:x+fx*D,y:y+fy*D,leaf:null}
+}
+function setAimPoint(wx,wy){
+ const dx=wx-x,dy=wy-y,d=hypot(dx,dy),R=aimMaxRadius()
+ if(d>R){wx=x+dx/d*R;wy=y+dy/d*R}
+ if(Math.abs(wx-aim.point.x)<.01&&Math.abs(wy-aim.point.y)<.01)return
+ aim.auto=false
+ aim.point.x=wx;aim.point.y=wy
+ refreshAimTarget(false)
+}
+function showHopGuide(){
+ if(aimGuideShown)return
+ aimGuideShown=true
+ if(typeof PondStore!=='undefined')PondStore.setItem(aimGuideKey,'1')
+ const msg=mobile?'按住拖动光圈，选落脚荷叶，松手起跳':'移动鼠标选落脚荷叶，点击起跳；靠近屏幕边缘可移出屏外'
+ if(typeof showToast==='function'&&document.body.classList.contains('mini-ui'))showToast(msg,4.5)
+ else if(typeof showNotice==='function')showNotice(msg)
+}
+function startAim(){
+ if(!canStartAim())return
+ if(typeof keys!=='undefined')keys.clear()
+ pointer=null;vx=vy=0
+ if(typeof cancelCharge==='function')cancelCharge()
+ if(typeof resetStick==='function')resetStick()
+ aim.active=true;aim.dragId=null;aim.pressId=null;aim.moved=false;aim.lastPlan=t;aim.auto=true
+ const def=defaultAimPoint()
+ aim.point={x:def.x,y:def.y}
+ if(def.leaf)refreshAimTarget(true)
+ else{aim.target=null;aim.path=null;aim.short=false;aim.reachable=false}
+ aim.lastPlan=t
+ document.body.classList.add('aiming')
+ showHopGuide()
+ updateJumpButtons()
+}
+function cancelAim(){
+ if(!aim.active)return
+ aim.active=false;aim.dragId=null;aim.pressId=null;aim.moved=false
+ aim.target=null;aim.path=null;aim.short=false;aim.reachable=false
+ document.body.classList.remove('aiming')
+ if(!hop.active)swim.aimTarget=null
+ updateJumpButtons()
+}
+function cancelJump(all){
+ cancelAim()
+ if(all&&hop.active){
+  hop.active=false;hop.queue=[];hop.index=0;hop.wait=0;hop.relay=null;hop.path=[]
+  swim.aimTarget=null;swim.target=null;swim.flightDur=0;swim.aimX=swim.aimY=null
+  document.body.classList.remove('aiming')
+  updateJumpButtons()
+ }
+}
+function toggleAim(){
+ if(aim.active)return cancelAim()
+ if(!canStartAim())return
+ startAim()
+}
+function confirmAim(){
+ if(!aim.active||!aim.target||!aim.path||!aim.path.length)return
+ const queue=aim.path.map(n=>n.relay?{relay:true,x:n.x,y:n.y,r:n.r}:{relay:false,leaf:n.leaf,x:n.x,y:n.y,r:n.r})
+ aim.active=false;aim.dragId=null;aim.pressId=null;aim.target=null;aim.path=null;aim.short=false
+ document.body.classList.remove('aiming')
+ hop.active=true;hop.queue=queue;hop.index=0;hop.wait=0;hop.relay=null;hop.path=queue
+ startHop(queue[0],true)
+ updateJumpButtons()
+}
+function startHop(node,windup){
+ if(!node){finishHop();return}
+ const relay=!!node.relay
+ const targetLeaf=relay?seat:node.leaf
+ if(!targetLeaf){finishHop();return}
+ // 补位跳：青蛙先飞向虚线圆落点，起飞荷叶留在原地，飞行前段过后再快速滑过去接住。
+ const gx=relay?node.x:targetLeaf.x,gy=relay?node.y:targetLeaf.y
+ swim.px=x;swim.py=y;vx=vy=0
+ swim.aimTarget=targetLeaf
+ swim.aimX=relay?node.x:null;swim.aimY=relay?node.y:null
+ swim.dir=atan2(gy-y,gx-x)
+ swim.endX=gx;swim.endY=gy;swim.target=targetLeaf
+ const flightDur=windup?waterConfig.flight:hopConfig.chainFlight
+ swim.flightDur=flightDur
+ setMode('jump')
+ if(!windup)swim.age=waterConfig.windup
+ if(relay)hop.relay={leaf:seat,sx:seat.x,sy:seat.y,tx:node.x,ty:node.y,started:false,landed:false,nextWake:0}
+ else hop.relay=null
+}
+function onHopLanded(){
+ if(!hop.active)return
+ hop.relay=null
+ hop.index++
+ if(hop.index<hop.queue.length)hop.wait=hopConfig.chainPause
+ else finishHop()
+}
+function finishHop(){
+ hop.active=false;hop.queue=[];hop.index=0;hop.wait=0;hop.relay=null;hop.path=[]
+ swim.aimTarget=null;swim.flightDur=0;swim.aimX=swim.aimY=null
+ updateJumpButtons()
+}
+function updateAimSlide(){
+ const r=hop.relay
+ if(!r)return
+ if(swim.mode!=='jump')return
+ // 前段青蛙先向前飞，叶子留在原地；随后叶子在剩余飞行时间里快速滑到补位圆并停稳。
+ const p=progress(),span=hopConfig.relayArrive-hopConfig.relayDelay
+ if(p<hopConfig.relayDelay)return
+ if(!r.started){r.started=true;ripple(r.sx,r.sy,r.leaf.r+8)}
+ const q=clamp((p-hopConfig.relayDelay)/span,0,1),k=1-(1-q)**3
+ r.leaf.x=r.sx+(r.tx-r.sx)*k;r.leaf.y=r.sy+(r.ty-r.sy)*k
+ const a=atan2(r.ty-r.sy,r.tx-r.sx)
+ if(q<1&&t>=r.nextWake){
+  wake.push({x:r.leaf.x-r.leaf.r*.65*cos(a),y:r.leaf.y-r.leaf.r*.65*sin(a),t,angle:a})
+  r.nextWake=t+.06
+ }
+ if(q>=1&&!r.landed){r.landed=true;ripple(r.tx,r.ty,r.leaf.r+10)}
+}
+function updateJumpButtons(){
+ const label=aim.active?'取消':'跳荷叶'
+ const locked=!canStartAim()&&!aim.active
+ for(const id of ['mHop','hop']){
+  const b=$('#'+id)
+  if(!b)continue
+  const text=id==='hop'?(aim.active?'K 取消':'K 跳荷叶'):label
+  if(b.textContent!==text)b.textContent=text
+  b.disabled=locked
+  b.setAttribute('aria-pressed',aim.active?'true':'false')
+ }
+}
+function updateJump(dt){
+ if(hop.active){
+  updateAimSlide()
+  if(swim.mode==='pad'&&hop.wait>0){
+   hop.wait-=dt
+   if(hop.wait<=0)startHop(hop.queue[hop.index],false)
+  }
+ }
+ if(aim.active){
+  if(!mobile&&aim.mouseClient){
+   const ez=hopConfig.edgeZone
+   let ex=0,ey=0
+   if(aim.mouseClient.x<=ez)ex=-1
+   else if(aim.mouseClient.x>=innerWidth-ez)ex=1
+   if(aim.mouseClient.y<=ez)ey=-1
+   else if(aim.mouseClient.y>=innerHeight-ez)ey=1
+   if(ex||ey){
+    const speed=canvas.width/zoom*hopConfig.edgePan*dt
+    if(ex&&ey){ex*=.7071;ey*=.7071}
+    setAimPoint(aim.point.x+ex*speed,aim.point.y+ey*speed)
+   }
+  }
+  if(t-aim.lastPlan>=hopConfig.planRefresh){
+   aim.lastPlan=t
+   // 默认未选中且玩家尚未动过光圈时，不因镜头移动自动锁定刚露出的边缘/屏外荷叶。
+   if(!(aim.auto&&!aim.target))refreshAimTarget(true)
+  }
+  // 屏幕尺寸或镜头变化后仍保持光圈在允许范围内。
+  const dx=aim.point.x-x,dy=aim.point.y-y,d=hypot(dx,dy),R=aimMaxRadius()
+  if(d>R){aim.point.x=x+dx/d*R;aim.point.y=y+dy/d*R}
+ }
+ updateJumpButtons()
+}
+function aimCamera(){
+ if(!aim.active)return null
+ return {x:x+(aim.point.x-x)*hopConfig.camBias,y:y+(aim.point.y-y)*hopConfig.camBias}
+}
+function aimHover(e){
+ if(!aim.active||mobile)return
+ aim.mouseClient={x:e.clientX,y:e.clientY}
+ const w=worldPoint(e)
+ setAimPoint(w.x,w.y)
+}
+function aimPointerDown(e){
+ if(!aim.active)return false
+ if(mobile){
+  if(aim.dragId!=null)return true
+  aim.dragId=e.pointerId
+  aim.dragStart={x:e.clientX,y:e.clientY,bx:aim.point.x,by:aim.point.y}
+  aim.moved=false
+  return true
+ }
+ aim.pressId=e.pointerId
+ aimHover(e)
+ return true
+}
+function aimPointerMove(e){
+ if(!aim.active)return false
+ if(mobile){
+  if(aim.dragId!==e.pointerId||!aim.dragStart)return true
+  const s=aim.dragStart
+  const perX=canvas.width/zoom/innerWidth,perY=canvas.height/(zoom*projection)/innerHeight
+  const dx=e.clientX-s.x,dy=e.clientY-s.y
+  if(hypot(dx,dy)>4)aim.moved=true
+  setAimPoint(s.bx+dx*perX*hopConfig.dragScale,s.by+dy*perY*hopConfig.dragScale)
+  return true
+ }
+ aimHover(e)
+ return true
+}
+function aimPointerUp(e){
+ if(!aim.active)return false
+ if(mobile){
+  if(aim.dragId!==e.pointerId)return true
+  aim.dragId=null;aim.dragStart=null
+  if(!(aim.auto&&!aim.target))refreshAimTarget(true)
+  if(aim.target&&aim.path)confirmAim()
+  return true
+ }
+ aimHover(e)
+ aim.pressId=null
+ if(aim.target&&aim.path)confirmAim()
+ return true
+}
+function aimPointerCancel(e){
+ if(!aim.active)return false
+ if(aim.dragId===e.pointerId){aim.dragId=null;aim.dragStart=null}
+ if(aim.pressId===e.pointerId)aim.pressId=null
+ return true
+}
+function worldToCss(wx,wy){
+ return {x:innerWidth/2+(wx-cx)*zoom*innerWidth/canvas.width,
+         y:innerHeight/2+(wy-cy)*zoom*projection*innerHeight/canvas.height}
+}
+function drawGoalRing(node){
+ const ring=node.r+5+1.2*sin(t*5)
+ c.save()
+ c.strokeStyle='#e8ffcb';c.lineWidth=2.1;c.globalAlpha=.9
+ c.beginPath();c.arc(node.x,node.y,ring,0,tau);c.stroke()
+ c.globalAlpha=.35;c.lineWidth=1.2
+ c.beginPath();c.arc(node.x,node.y,ring+4.5,0,tau);c.stroke()
+ c.restore()
+}
+function drawRelayCircle(node){
+ const ring=node.r+2+1.5*sin(t*4.6+node.x*.01)
+ c.save()
+ c.fillStyle='rgba(255,254,213,.07)'
+ c.beginPath();c.arc(node.x,node.y,ring,0,tau);c.fill()
+ c.strokeStyle='#fffed5';c.lineWidth=1.7;c.globalAlpha=.9
+ c.setLineDash([6,5]);c.lineDashOffset=-t*16
+ c.beginPath();c.arc(node.x,node.y,ring,0,tau);c.stroke()
+ c.setLineDash([]);c.globalAlpha=.85
+ oval(node.x,node.y,2.2,2.2,'#fffad1')
+ c.restore()
+}
+function drawAim(){
+ if(!aim.active)return
+ c.save()
+ if(aim.path&&aim.path.length){
+  // 虚线轨迹：从当前位置连到每片落脚叶/虚线圆。
+  c.save()
+  c.lineCap='round';c.lineJoin='round';c.strokeStyle='#fffed5';c.globalAlpha=.78;c.lineWidth=1.5
+  c.setLineDash([7,6])
+  let px=x,py=y
+  for(const n of aim.path){
+   c.beginPath();c.moveTo(px,py);c.lineTo(n.x,n.y);c.stroke()
+   px=n.x;py=n.y
+  }
+  c.setLineDash([])
+  for(const n of aim.path)if(n.relay)drawRelayCircle(n)
+  const last=aim.path[aim.path.length-1]
+  if(last&&!last.relay)drawGoalRing(last)
+  c.restore()
+ }
+ // 钓鱼抛竿同款光圈。
+ const valid=!!(aim.target&&aim.path&&aim.path.length)
+ const radius=10+1.4*sin(t*4)
+ c.save()
+ c.globalAlpha=valid?.88:.45
+ c.strokeStyle=valid?'#fffed5':'#ffd5b0';c.lineWidth=1.35
+ c.shadowColor='#164537';c.shadowBlur=3
+ c.translate(aim.point.x,aim.point.y)
+ c.beginPath();c.arc(0,0,radius,0,tau);c.stroke()
+ if(valid){
+  oval(0,0,1.8,1.8,'#fffad1')
+  c.globalAlpha*=.5;c.beginPath();c.arc(0,0,radius+4,0,tau);c.stroke()
+ }else{
+  c.beginPath();c.moveTo(-4,-4);c.lineTo(4,4);c.moveTo(4,-4);c.lineTo(-4,4);c.stroke()
+ }
+ c.restore()
+ // 目标在屏幕外时，在屏幕边缘画指向箭头。
+ const focus=valid?(aim.path[aim.path.length-1]):aim.point
+ if(focus){
+  const p=worldToCss(focus.x,focus.y),m=24
+  if(p.x<m||p.x>innerWidth-m||p.y<m||p.y>innerHeight-m){
+   const ox=innerWidth/2,oy=innerHeight/2,dx=p.x-ox,dy=p.y-oy
+   if(hypot(dx,dy)>1){
+    const sx=dx>0?(innerWidth-m-ox)/(dx||1e-6):(m-ox)/(dx||1e-6)
+    const sy=dy>0?(innerHeight-m-oy)/(dy||1e-6):(m-oy)/(dy||1e-6)
+    const k=clamp(Math.min(sx,sy),0,1)
+    const ax=ox+dx*k,ay=oy+dy*k,sc=canvas.width/innerWidth
+    c.save();c.setTransform(sc,0,0,sc,0,0)
+    c.translate(ax,ay);c.rotate(atan2(dy,dx))
+    c.fillStyle='#fffed5';c.globalAlpha=.92;c.shadowColor='#164537';c.shadowBlur=3
+    c.beginPath();c.moveTo(11,0);c.lineTo(-8,-7);c.lineTo(-4,0);c.lineTo(-8,7);c.closePath();c.fill()
+    c.restore()
+   }
+  }
+ }
+ c.restore()
+}
+if($('#mHop'))$('#mHop').onclick=()=>{if(typeof wakeUI==='function')wakeUI();toggleAim()}
+if($('#hop'))$('#hop').onclick=()=>toggleAim()
 // 手机端触控：贴片摇杆、底部按钮（钓鱼 / 自游泳·坐荷叶 / 停留·漂流）、静置隐藏、长按禁用。
 const touchOnly=matchMedia('(hover:none) and (pointer:coarse)').matches
 const phoneUA=/Android.*Mobile|iPhone|iPod|Windows Phone|HarmonyOS.*Phone|Mobile/i.test(navigator.userAgent)
@@ -4597,6 +5134,7 @@ function isDoubleTap(x,y){
 function startFloatStick(e){
  if(!mobile||fishing)return false
  wakeUI()
+ if(typeof aimActive==='function'&&aimActive())return true
  if(isDoubleTap(e.clientX,e.clientY)){resetStick();toggleWater();return true}
  if(swim.mode!=='pad'&&swim.mode!=='water')return true
  if(stick.id!=null)return true
@@ -4719,16 +5257,19 @@ function updateMobileUI(dt){
    }
   }
  }
+ const hopAim=typeof aimActive==='function'&&aimActive()
+ const hopRun=typeof hopActive==='function'&&hopActive()
+ if(hopAim){uiAwake=true;uiIdleLeft=uiConfig.idle;if(document.body.classList.contains('ui-idle'))document.body.classList.remove('ui-idle')}
  const swimBtn=$('#mSwim'),driftBtn=$('#mDrift'),fishBtn=$('#mFish')
  const swimLabel={pad:'自游泳',water:'坐荷叶',jump:'跳跃中',recall:'召唤中',climb:'攀爬中'}[swim.mode]
  if(swimBtn.textContent!==swimLabel)swimBtn.textContent=swimLabel
- swimBtn.disabled=$('#jump').disabled
+ swimBtn.disabled=$('#jump').disabled||hopAim||hopRun
  const driftLabel=cruise?'停留':'漂流'
  if(driftBtn.textContent!==driftLabel)driftBtn.textContent=driftLabel
- driftBtn.disabled=$('#auto').disabled
+ driftBtn.disabled=$('#auto').disabled||hopAim||hopRun
  const fishLabel=fishing?'不钓了':'钓鱼'
  if(fishBtn.textContent!==fishLabel)fishBtn.textContent=fishLabel
- fishBtn.disabled=$('#pose').disabled
+ fishBtn.disabled=$('#pose').disabled||hopAim||hopRun
 }
 if(!mobile&&document.body.classList.contains('mini-ui')){
  for(const b of document.querySelectorAll('header button,#mbar button'))b.addEventListener('click',()=>b.blur())
@@ -5155,6 +5696,7 @@ document.addEventListener('visibilitychange',function(){
 })()
 $('#nextReach').onclick=()=>{
  if(fishing)finishFishing()
+ if(typeof cancelJump==='function')cancelJump(true)
  clear();wake.length=0;resetSwim()
  const id=Math.floor(x/L)+1; x=cx=(id+(reach(id).widthKind==='pool'?.5:.32))*L;y=cy=mid(x);vx=0;vy=angle=0;stream();newSeat()
 }
