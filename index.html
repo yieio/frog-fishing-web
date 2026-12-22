@@ -200,7 +200,30 @@ try{
 }
 // The foreground canvas already has the camera transform and all tile images.
 // Keep it interactive if the GPU disappears in the middle of a cast.
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();gl=null;if(typeof showNotice==='function')showNotice('水体已切换为兼容渲染')})
+// GPU 上下文丢失/重置还会清空离屏 2D canvas（河床分块）的像素：切到 2D 兼容渲染时隐藏丢失上下文的
+// WebGL 画布（否则会露出白/黑底），并用全新 canvas 重画当前三段河床；上下文恢复后重建水体与三段贴图。
+function refreshCompatRiver(){
+ gl=null
+ canvas.style.visibility='hidden'
+ if(typeof resetRiverTiles==='function'&&resetRiverTiles()&&typeof stream==='function')stream()
+}
+canvas.addEventListener('webglcontextlost',e=>{
+ e.preventDefault()
+ refreshCompatRiver()
+ if(typeof showNotice==='function')showNotice('水体已切换为兼容渲染')
+})
+canvas.addEventListener('webglcontextrestored',()=>{
+ let water=null
+ try{water=createWater()}catch(error){console.warn('水体着色器恢复失败，继续使用 Canvas 2D',error)}
+ if(!water){refreshCompatRiver();return}
+ ;({gl,loc}=water)
+ canvas.style.visibility=''
+ if(typeof resetWaterLocCache==='function')resetWaterLocCache()
+ if(typeof resetRiverTiles==='function'&&resetRiverTiles()&&typeof stream==='function')stream()
+ if(typeof onresize==='function')onresize()
+ if(typeof startLoop==='function')startLoop()
+ if(typeof showNotice==='function')showNotice('水体已恢复')
+})
 function drawRiverBed2D(){
  const half=surface.width/(2*zoom)
  for(const [id,tile] of tiles){
@@ -217,7 +240,7 @@ function drawRiverBed2D(){
 }
 
 const ctrl=window.pondControls
-if(!ctrl)fail('未加载 controls.js，请检查配置文件是否在 demo-b 目录。')
+if(!ctrl)fail('未加载 controls.js，请检查 demo-n/base/controls.js 是否存在。')
 const unit=98, pitch=65
 const playerScale=0.5 // 只缩放青蛙、载人荷叶和相关效果
 const lenses=[['中景',6.4],['近景',5],['远景',7.85]]
@@ -228,6 +251,8 @@ $('#lens').onclick=e=>{
 let projection=1
 const uLoc={}
 function locOnce(k){if(k in uLoc)return uLoc[k];const v=loc?loc(k):null;uLoc[k]=v;return v}
+// WebGL 上下文重建后 program 换新，旧的 uniform 位置全部失效，需要清空重新查询。
+function resetWaterLocCache(){for(const k in uLoc)delete uLoc[k]}
 let noticeTimer=0
 function showNotice(msg){
  const el=$('#notice');if(!el)return
@@ -1287,6 +1312,15 @@ function stream(){
   }
  }
 }
+// 上下文丢失/恢复或切换渲染路径时调用：丢弃当前河床分块（旧离屏 canvas 的像素可能已被 GPU 重置清空），
+// 让下一次 stream() 用全新 canvas 重画，并在 gl 可用时重新上传三段贴图。
+function resetRiverTiles(){
+ if(!tiles.size)return false
+ for(const item of tiles.values()){item.canvas.width=item.canvas.height=0}
+ tiles.clear()
+ origin=NaN
+ return true
+}
 $('#debug').onclick=()=>{debug=!debug;$('#debug').textContent=debug?'隐藏线':'接缝'}
 function markers(){
  const id=Math.floor(x/L),p=reach(id)
@@ -1311,9 +1345,9 @@ function markers(){
 }
 // Length, cruising speed and response are in world units and seconds.
 const fishKinds={
- silver:{length:19,speed:46,turn:4.6,width:.81,alert:70,body:['#125365','#4d9290','#bddbc3'],fin:'#447e7a',alpha:.82},
+ silver:{length:19,speed:46,turn:4.6,width:.81,alert:70,body:['#35647a','#9ecdd6','#efffff'],fin:'#aed0ca',alpha:.82},
  carp:{length:35,speed:23,turn:2.5,width:1.18,alert:88,body:['#1e514a','#838f54','#e1ce84'],fin:'#8b783c',alpha:.81},
- koi:{length:55,speed:28,turn:2.4,width:1.05,alert:55,body:['#739e95','#f5eac9','#fff9de'],fin:'#fff0cf',alpha:.94},
+ koi:{length:58.8,speed:28,turn:2.4,width:1.05,alert:55,body:['#e8d6ac','#fff5dc','#fffff4'],fin:'#fff0cf',alpha:.94},
  deep:{length:94,speed:18,turn:1.1,width:1,alert:40,body:['#062938','#073548','#125363'],fin:'#092f40',alpha:.42}
 }
 const swimDepth={silver:.24,carp:.52,koi:.38,deep:.89}
@@ -1336,9 +1370,10 @@ function spawnFish(id){
   case 1:group('silver',13,-128,.19);group('silver',7,126,-.41);group('carp',3,-90,-.6);group('mako',5,60,.04);group('pang',6,8,.46);break
   case 2:group('carp',4,-145,.45);group('silver',8,160,-.25);group('gold',4,30,-.5);break
   case 3:group('koi',5,20,.09);group('carp',3,108,-.55);group('silver',8,-202,.4);group('pang',7,-84,-.38);group('gold',5,56,.42);break
-  case 4:group('deep',1,-100,.02);group('silver',6,125,-.58);break
+  case 4:group('deep',1,-100,.02);group('silver',6,125,-.58);group('mandarin',1,118,.48);group('yellowcat',2,-138,-.39);break
   case 5:group('carp',4,60,-.35);group('silver',8,-140,.32);group('koi',2,170,.26);group('mako',4,-20,0);break
  }
+ stockShallows(theme(id),group)
  return list
 }
 let stillTime=0
@@ -1346,17 +1381,21 @@ function updateFish(dt){
  const speed=hypot(vx,vy)
  stillTime=speed<6&&swim.mode!=='jump'?stillTime+dt:0
  const splash=swim.mode==='water'&&swim.age<.18
- for(const f of fish){
+ for(const f of fish){if(f.guest)continue;
   if(f===rig.returning||f===rig.water?.visitor?.fish)continue; const {spec:s,flock:g,seed:b,kind}=f
   const dx=f.x-x,dy=f.y-y,d=hypot(dx,dy)
   const alarm=splash?175:s.alert+Math.min(65,speed*.32)
   f.panic=Math.max(0,f.panic-dt);if(!f.panic)f.fright=null
   if(kind!=='deep'&&d<alarm&&(splash||speed>33))f.panic=splash?1.38:.72
-  const cycle=t*(kind==='silver'?.27:.15)+g.phase
+  if(shellStep(f,dt,f.panic>0,f.fright||{x,y}))continue;const cycle=t*(kind==='silver'?.27:.15)+g.phase
   let tx=g.gx+sin(cycle)*182+cos(b+t*.23)*32
   let ty=g.gy+sin(cycle*1.71)*61+sin(b+t*.2)*28
   let pace=s.speed*(.77+.23*sin(t*1.45+b))
   if(kind==='carp'&&sin(t*.61+b)>.53)pace*=.18
+  if(shallows[kind]&&kind!=='gudgeon'){
+   tx=g.gx+sin(cycle)*52;ty=g.gy+cos(cycle)*34
+   if(sin(t*1.6+b)>.46)pace*=.08
+  }
   const curious=kind==='koi'&&stillTime>2&&d<325
   if(curious){
    tx=x+cos(b+t*.28)*76;ty=y+sin(b+t*.28)*65
@@ -1365,7 +1404,7 @@ function updateFish(dt){
   if(f.panic>0){
    const escape=(f.fright?atan2(f.y-f.fright.y,f.x-f.fright.x):atan2(dy,dx))+.55*sin(b)
    tx=f.x+cos(escape)*160;ty=f.y+sin(escape)*160
-   pace+=135*clamp(f.panic*2,0,1)
+   pace+=(kind==="crab"?42:kind==="crayfish"?66:135)*clamp(f.panic*2,0,1)
   }
   let ux=tx-f.x,uy=ty-f.y
   const distance=Math.max(1,hypot(ux,uy))
@@ -1379,7 +1418,7 @@ function updateFish(dt){
     const force=(1-gap/space)*3/gap
     sx+=rx*force;sy+=ry*force
    }
-   if(q.flock===g&&gap<90&&kind==='silver'){
+   if(q.flock===g&&gap<90&&(kind==='silver'||kind==='gudgeon')){
     ax+=cos(q.heading)-rx*.012;ay+=sin(q.heading)-ry*.012;n++
    }
   }
@@ -1464,13 +1503,13 @@ function paintFish(f,ctx=c,ellipse=oval){const c=ctx,oval=ellipse;
   g.addColorStop(light,s.body[2]);g.addColorStop(light+.32*(1-light),s.body[1]);g.addColorStop(1,s.body[0])
   return g
  }
- const alpha=s.alpha*(deep?.96+.25*sin(t*.48+f.seed):1-.47*f.depth)
+ const alpha=s.alpha*(deep?.96+.25*sin(t*.48+f.seed):1-(koi ? .18 : .47)*f.depth)
  c.globalAlpha=alpha*.65
  const fins=c.createLinearGradient(...at(3),...at(20))
  fins.addColorStop(0,s.fin);fins.addColorStop(.67,deep?s.fin:s.body[0]);fins.addColorStop(1,s.fin)
  c.fillStyle=fins
  for(const side of [-1,1]){
-  const flap=side*(19+3*sin(beat*.7))
+  if(kind==='yellowcat'){const tip=side*(21+1.5*sin(beat*.7));c.beginPath();c.moveTo(...at(4,side*6));c.quadraticCurveTo(...at(5,tip*.8),...at(7,tip));c.quadraticCurveTo(...at(7,tip*.63),...at(6,side*5));c.fill();continue}const flap=side*(19+3*sin(beat*.7))
   c.beginPath();c.moveTo(...at(4,side*7))
   c.bezierCurveTo(...at(5,flap),...at(8,flap),...at(9,side*17))
   c.quadraticCurveTo(...at(8,side*10),...at(6,side*6));c.fill()
@@ -1478,11 +1517,11 @@ function paintFish(f,ctx=c,ellipse=oval){const c=ctx,oval=ellipse;
   c.lineTo(...at(12,side*4));c.fill()
  }
  // The vertical caudal fin appears edge-on, with a little roll on each stroke.
- const fan=1.6+1.4*Math.abs(sin(beat-4.8))+.7*Math.abs(curve)
+ const fan=kind==='yellowcat'?1+.65*Math.abs(sin(beat)):1.6+1.4*Math.abs(sin(beat-4.8))+.7*Math.abs(curve)
  c.beginPath();c.moveTo(...at(15,2.6))
  c.bezierCurveTo(...at(17,2),...at(19,fan),...at(20,.4))
  c.bezierCurveTo(...at(19,-fan),...at(17,-2),...at(15,-2.6));c.fill()
- const w=[0,6.7,8.7,10,11,11.6,11.7,11.1,10.2,9,7.9,6.6,5.6,4.4,3.7,3.1,2.7]
+ const w=kind==='yellowcat'?yellowcatWidths:[0,6.7,8.7,10,11,11.6,11.7,11.1,10.2,9,7.9,6.6,5.6,4.4,3.7,3.1,2.7]
  const outline=new Path2D()
  outline.moveTo(...at(0,0))
  outline.quadraticCurveTo(...at(0,4*s.width),...at(1,6.7*s.width))
@@ -1496,21 +1535,13 @@ function paintFish(f,ctx=c,ellipse=oval){const c=ctx,oval=ellipse;
  }
  outline.quadraticCurveTo(...at(0,-3*s.width),...at(0));outline.closePath()
  c.globalAlpha=alpha;c.fillStyle=gradient();c.fill(outline)
- if(deep)return
+ if(deep)return;paintBottomMarks(c,f,at,outline)
  c.save();c.clip(outline)
- if(koi){
-  for(const [i,side,len,width] of [[2,0,8,7],[6,6,12,8],[9,-5,10,7],[13,3,7,5]]){
-   const p=spine[i]
-   const color=f.pattern===2&&i===9?'#293d40':f.pattern===1?'#e99024':'#ed532d'
-   const offset=side*cos(f.seed)
-   oval(...at(i,offset),len,width,color,-p.a+.44*sin(i+f.seed))
-   oval(...at(i+1,offset+4*sin(i)),len*.64,width*.88,color,-p.a)
-  }
-  const wash=c.createLinearGradient(0,-12,0,12)
+ if(koi){const wash=c.createLinearGradient(0,-12,0,12)
   wash.addColorStop(0,'#14696788');wash.addColorStop(.45,'#e0fff520');wash.addColorStop(1,'#075c6499')
   c.fillStyle=wash;c.fill(outline)
  }
- c.globalAlpha=alpha*.45
+ if(koi)paintKoiPatches(c,f,at);c.globalAlpha=alpha*.45
  c.beginPath();c.moveTo(...at(4,-2));c.quadraticCurveTo(...at(8,-4),...at(13,0))
  c.quadraticCurveTo(...at(8,1),...at(4,-2));c.fillStyle=koi?'#fff9e4':'#daf9df';c.fill()
  c.restore()
@@ -3075,7 +3106,7 @@ function drawTarget(){
 function lineTarget(w){
  if(rig.state==='land')return suspendedMouth(w)
  if(w.lift>0)return lineEntry(w)
- return {x:w.x,y:w.y+w.dip+.16*(w.tug??0)}
+ return {x:w.x+(w.slip||0),y:w.y+w.dip+.16*(w.tug??0)}
 }
 function waterBob(w,tip){
  const end=lineTarget(w),height=floatHeight(w)
@@ -3239,7 +3270,7 @@ function drawLineAndFloat(){
    oval(cos(i*2.4)*r,sin(i*2.4)*r-11*sin(age*PI/.33),1,1.7,'#e6fff6')
   }
   c.globalAlpha*=1-.54*smooth((tug-2)/2.4)
-  c.scale(1,Math.max(.19,1-.17*dip))
+  c.scale(1,Math.max(.19,Math.min(1.35,1-.17*dip)))
   c.rotate(.09*sin(age*4)+.22*rig.water.tension+lift*.24*sin(age*9))
  }else c.rotate((angle+PI/2)*sin(PI*q))
  const w=tackle.floatWidth/2,h=tackle.floatLength/2
@@ -3424,7 +3455,7 @@ function updateVisit(dt){
   }
  }else if(v.state==='probe'){
   const p=v.age/k.probe
-  const taps=f.kind==='carp'?3:2
+  const taps=f.kind==='gudgeon'?5:f.kind==='carp'?3:2
   w.tug=2.2*Math.max(0,sin(tau*taps*p+.55*sin(p*7)))**2
   if(p>=1){
    visitPhase(v,'bite');sfx('bite')
@@ -3549,7 +3580,7 @@ function updateFight(dt){
  const holding=rig.input!=null
  // Fish surge in short runs. Paying out line releases load considerably
  // faster than reeling accumulates it. Waiting alone never exhausts a fish.
- const cycle=age/k.period
+ if(crabGrip(w,dt,holding))return;const cycle=age/k.period
  const run=smooth((.77-Math.abs((cycle%1)-.37))/.77)
  h.burst=run**4
  const effort=k.power*(.19+.81*h.burst)*Math.sqrt(h.energy)
@@ -3703,8 +3734,568 @@ function drawLanding(){
  c.restore()
 }
 
+// Resident animals and temporary visitors share these short reactions.
+function shellStep(f,dt,alarm,source){
+ if(f.kind!=='shrimp'&&f.kind!=='crab')return false
+ const shrimp=f.kind==='shrimp'
+ if(!alarm)f.alarmed=false
+ if(alarm&&!f.alarmed&&!f.reaction){
+  f.alarmed=true
+  const away=atan2(f.y-source.y,f.x-source.x)
+  f.reaction={age:0,away}
+  if(shrimp){
+   f.heading=away+PI
+   ripple(f.x,f.y,9)
+  }
+ }
+ const r=f.reaction
+ if(!r){if(alarm)f.panic=0;return false}
+ r.age+=dt
+ const u=clamp(r.age/(shrimp ? .54 : .94),0,1)
+ const speed=shrimp?150*(1-u)**2:u<.42?0:62*sin(PI*(u-.42)/.58)
+ if(shrimp)f.flex=sin(PI*Math.sqrt(u))
+ else{
+  f.raise=smooth(clamp(u*6,0,1))*(1-smooth(clamp((u-.4)*2,0,1)))
+  const aim=r.away+(u<.42?-PI/2:0)
+  f.heading+=atan2(sin(aim-f.heading),cos(aim-f.heading))*(1-Math.exp(-dt*15))
+ }
+ const a=shrimp?r.away:f.heading
+ const oldX=f.x,oldY=f.y
+ f.x+=cos(a)*speed*dt
+ f.y=clamp(f.y+sin(a)*speed*dt,bank(f.x,-1)+10,bank(f.x,1)-10)
+ f.vx=(f.x-oldX)/Math.max(dt,.001);f.vy=(f.y-oldY)/Math.max(dt,.001)
+ f.beat+=speed*dt*.32;f.pace=speed
+ if(u>=1){
+  f.reaction=null;f.raise=f.flex=0;f.panic=0;f.pace=f.spec.speed
+  f.shyUntil=Math.max(f.shyUntil||0,t+.6)
+ }
+ return true
+}
+function shellPose(f){
+ const w=rig.water,v=w?.visitor
+ const active=v?.fish===f
+ if(f.kind==='shrimp')return {flex:f.flex||0}
+ if(f.kind==='crab')return {raise:f.raise||0,brace:active&&w.fight?.grip?.locked}
+ if(!active)return {}
+ if(v.state==='hooked')return {pinch:1}
+ if(v.state==='bite')return {pinch:smooth(clamp(v.sig.t/(v.plan.final.dur*.18),0,1))}
+ return {pinch:v.state==='probe' ? .35+.3*sin(v.age*16):0}
+}
+// Nearest boundary point along the radial line of a rotated shore ellipse.
+function crabRock(b,radius){
+ let best=null
+ for(const {canvas} of tiles.values())for(const rock of canvas.rocks||[]){
+  const dx=b.x-rock.a,dy=b.y-rock.v,d=hypot(dx,dy)
+  if(!d||d>radius+Math.max(rock.rx,rock.ry))continue
+  const a=atan2(dy,dx)-rock.rot
+  const edge=1/hypot(cos(a)/rock.rx,sin(a)/rock.ry)
+  const gap=d-edge
+  if(gap<0||gap>radius||best&&gap>=best.gap)continue
+  const reach=Math.max(0,gap-3)
+  const u=b.x-dx/d*reach,v=b.y-dy/d*reach
+  if(v<bank(u,-1)+4||v>bank(u,1)-4)continue
+  best={x:u,y:v,gap,angle:atan2(-dy,-dx)}
+ }
+ return best
+}
+function crabGrip(w,dt,holding){
+ const h=w.fight,f=w.visitor.fish
+ if(f.kind!=='crab'||h.gripped||h.energy<.12)return false
+ if(!h.grip){
+  const p=crabRock(w.bait,1.55*f.size)
+  if(!p)return false
+  h.grip={...p,locked:false,age:0,slack:0}
+ }
+ const q=h.grip,b=w.bait
+ q.age+=dt
+ if(!q.locked){
+  const d=hypot(q.x-b.x,q.y-b.y),step=Math.min(1,dt*70/Math.max(d,.001))
+  moveHookedFish(w,b.x+(q.x-b.x)*step,b.y+(q.y-b.y)*step,dt,.55)
+  if(step===1){
+   q.locked=true;q.age=0;ripple(q.x,q.y,15)
+   showToast('溪蟹抱石，松线片刻再收',1.55)
+  }
+  return true
+ }
+ q.slack=holding?0:q.slack+dt
+ w.tension+=((holding ? .86 : .15)-w.tension)*(1-Math.exp(-9*dt))
+ h.strain=Math.max(0,h.strain-dt)
+ f.heading+=atan2(sin(q.angle-f.heading),cos(q.angle-f.heading))*(1-Math.exp(-dt*16))
+ f.x=q.x-cos(f.heading)*.3*f.size;f.y=q.y-sin(f.heading)*.3*f.size
+ f.beat+=dt*4;f.depth=.48
+ towFloat(w,dt)
+ fightHint('溪蟹抱住石头了　·　松线让它松螯')
+ if(q.slack>=.32||q.age>=1.65){
+  h.gripped=true;h.grip=null;w.tension=.35
+  ripple(q.x,q.y,12)
+ }
+ return true
+}
+
+// Each species owns its display, habitat and angling parameters.
+// Length is the neutral display span in world units, including claws.
+const shallows={
+ gudgeon:{name:'麦穗鱼',length:17,speed:39,turn:5,width:.78,alert:68,depth:.31,
+  colors:['#495542','#a5a573','#f1eac4'],spots:[[0,5,-164,-.38],[1,6,166,.34]],
+  visit:[106,66,.52,1.35,.65,6],fight:[.31,1.28,1.55,43]},
+ loach:{name:'花鳅',length:21,speed:20,turn:4,width:.62,alert:54,depth:.69,
+  colors:['#805433','#d1a969','#ffedb6'],spots:[[0,2,168,.52],[1,2,-175,.53]],
+  visit:[98,45,.64,.92,.96,5],fight:[.39,1.64,1.33,47]},
+ shrimp:{name:'河虾',length:14,speed:14,turn:5,width:.66,alert:46,depth:.49,
+  colors:['#365753','#89b7a1','#edf5c6'],spots:[[2,4,-58,.48],[3,3,145,-.36]],
+  visit:[90,44,.42,1.08,1.24,5],fight:[.29,1.25,1.22,58]},
+ crayfish:{name:'小龙虾',length:24,speed:10,turn:3,width:1,alert:51,depth:.62,
+  colors:['#722b29','#cb4930','#ffad66'],spots:[[2,2,168,.48],[3,2,-170,-.48]],
+  visit:[109,39,.56,.74,1.35,4],fight:[.58,2.2,2.7,39]},
+ crab:{name:'溪蟹',length:20,speed:12,turn:4,width:1.42,alert:50,depth:.58,
+  colors:['#54332b','#a66034','#f3bc69'],spots:[[0,2,105,.58],[1,2,-42,-.55]],
+  visit:[93,40,.5,.91,1.48,5],fight:[.6,2.1,3.1,30]}
+}
+const shallowsNames=Object.fromEntries(Object.entries(shallows).map(([id,v])=>[id,v.name]))
+function stockShallows(themeId,group){
+ for(const [id,v] of Object.entries(shallows))
+  for(const [zone,count,x,y] of v.spots)if(zone===themeId)group(id,count,x,y)
+}
+function registerShallows(){
+ for(const [id,v] of Object.entries(shallows)){
+  const {length,speed,turn,width,alert,depth,colors:body}=v
+  const [range,approach,orbit,probe,bite,steer]=v.visit
+  const [power,stamina,period,run]=v.fight
+  fishKinds[id]={length,speed,turn,width,alert,body,fin:body[1],alpha:.94}
+  swimDepth[id]=depth
+  visitKinds[id]={range,speed:approach,orbit,probe,bite,turn:steer}
+  fightKinds[id]={power,stamina,period,run}
+ }
+}
+function paintShallowsAnimal(g,id,top,t,pose={}){
+ const {pinch=0,raise=0,brace=false,flex=0}=pose
+ const [dark,base,pale]=shallows[id].colors
+ const pulse=Math.sin(t),loach=id==='loach',red=id==='crayfish'
+ g.save();g.lineCap='round';g.lineJoin='round'
+ function shade(y,h,a=pale,b=base,c=dark){
+  const grad=g.createLinearGradient(0,y,0,y+h)
+  grad.addColorStop(0,a);grad.addColorStop(.46,b);grad.addColorStop(1,c);return grad
+ }
+ function oval(x,y,w,h,color,rot=0){
+  g.beginPath();g.ellipse(x,y,w,h,rot,0,Math.PI*2);g.fillStyle=color;g.fill()
+ }
+ function fill(d,c){g.fillStyle=c;g.fill(new Path2D(d))}
+ function line(d,c,w=.5){g.strokeStyle=c;g.lineWidth=w;g.stroke(new Path2D(d))}
+ function eye(x,y,r){
+  oval(x,y,r*1.25,r*1.25,pale);oval(x,y,r,r,'#152c2a');oval(x+r*.28,y-r*.36,r*.33,r*.33,'#fffce7')
+ }
+ function pair(fn){
+  for(const s of [-1,1]){g.save();g.scale(s,1);fn(s);g.restore()}
+ }
+ function claw(x,y,a,k){
+  g.save();g.translate(x,y);g.rotate(a);g.scale(k,k)
+  fill('M-4 1 Q-3 -7 6 -6 Q14 -6 20 -1 Q15 -2 9 -1 Q7 1 4 4 Q-2 7 -4 1',shade(-6,12))
+  g.save();g.rotate(red ? .27-.34*pinch : brace ? -.08 : .18*raise)
+  fill('M1 3 Q9 7 19 1 Q12 2 7 -2Z',shade(-1,6))
+  g.restore()
+  for(let i=0;i<5;i++)oval(i*2,-3+.6*Math.sin(i),.6,.45,pale)
+  g.restore()
+ }
+ if(id==='crab'){
+  g.translate(50,0)
+  if(top){g.rotate(-Math.PI/2);g.scale(1,1.12)}
+  pair(s=>{
+   for(let i=3;i>=0;i--){
+    const y=top?i*8-11:i*3+2
+    const lift=Math.sin(t+i*2+s)*1.7
+    const path='M12 '+(y*.66)+' L'+(34-i)+' '+(y-8+lift)+' L'+(45-i*3)+' '+(y+2+lift)+' l4 '+(top?6:8)
+    line(path,dark,3.2);line(path,base,2.3);line(path,pale+'99',.7)
+   }
+   const reach=brace?10:29+raise*4
+   line('M15 0 Q35 7 '+reach+' '+(-10-raise*8),dark,6)
+  })
+  const h=top?21:13
+  oval(0,0,25,h,shade(-h,2*h))
+  for(const d of [-1,1]){
+   line('M'+(d*6)+' -7 q'+(d*7)+' 3 '+(d*13)+' 1',pale+'88',.75)
+  }
+  fill('M-21 -3 Q-8 -9 0 -6 Q12 -9 21 -3 Q15 4 0 4 Q-16 4 -21 -3',base)
+  for(let i=0;i<23;i++)oval(19*Math.sin(i*5),-h*.46+3*Math.cos(i*12),.8,.55,pale+'82')
+  if(!top){
+   oval(0,6,13,5,shade(1,9,pale,'#db9654',base))
+   line('M-5 3 L0 6 L5 3 M0 6 V10',dark,.7)
+  }
+  pair(s=>{
+   const y=top?-17:-12
+   line('M10 -5 L13 '+y,dark,3.4);eye(13,y,2.5)
+   if(top)claw(brace?10:29+raise*4,-12-raise*12,brace?-1.94:-1.42-.17*raise+s*.09*pulse,1.3+raise*.26)
+   else claw(35,-6+s*pulse,Math.PI+.48+s*.07*pulse,s===1?1.14:.94)
+  })
+ }else if(id==='shrimp'||red){
+  const x=red?34:25
+  if(top)g.scale(1,.94)
+  if(!top&&red){
+   line('M40 -1 L27 0 L18 -6',dark,3)
+   claw(18,-6,Math.PI+.26+.1*pulse,.81)
+  }
+  for(const s of top?[-1,1]:[1]){
+   for(let i=0;i<4;i++){
+    const a=x+3+i*5,b=s*(15+Math.sin(t+i)*1.8)
+    const path='M'+a+' 2 l'+(i*2-5)+' '+(b*.7)+' l'+(i*3-7)+' '+(b*.45)
+    line(path,dark,red?1.45:.7);line(path,pale,.33)
+   }
+   if(red){
+    line('M38 0 L30 '+(s*13)+' L21 '+(s*(12-6*pinch)),dark,4)
+    claw(21,s*(12-6*pinch),Math.PI+s*(.28*pinch-.09*(1-pinch)),1.04)
+   }else line('M29 3 L17 '+(s*9)+' L4 '+(s*11),dark,.75)
+  }
+  const bend=top?pulse*3+flex*19:9+2*pulse
+  g.save();g.translate(84-flex*8,bend);g.rotate(bend*.042+flex*.65)
+  for(const a of [-.46,0,.46])oval(7,7*a,9,3.6,shade(-6,12),a)
+  g.restore()
+  if(flex>0)line('M54 0 Q74 0 76 '+bend,base,7)
+  for(let i=5;i>=0;i--){
+   const a=54+i*5.6-flex*8*(i/5)**2,b=bend*(i/5)**2,r=(red?9:7)-i*.72
+   if(!top)line('M'+a+' '+b+' q0 7 -4 10',base,1.2)
+   oval(a,b,5.9+flex,r,shade(b-r,2*r),i*(.06+.17*flex))
+   line('M'+a+' '+(b-r*.8)+' q4 4 0 '+(1.5*r),pale+'b9',.65)
+  }
+  const r=red?11:8
+  oval((x+54)/2,0,(55-x)/2+3,r,shade(-r,r*2))
+  fill('M'+(x-10)+' -4 L'+(x+7)+' -7 L'+(x+5)+' 3Z',base)
+  for(let i=0;i<10;i++)oval(x+3+i*1.65,Math.sin(i*4)*3,.65,.55,pale)
+  for(const s of [-1,1]){
+   line('M'+x+' -1 Q4 '+(s*13-9)+' 1 '+(s*(19+2*pulse)),dark,.52)
+   if(top||s<0)eye(x,s*5,2.1)
+  }
+ }else{
+  const h=loach?7:10
+  g.save();g.translate(78,0);g.rotate(pulse*.065)
+  fill(loach?'M-3 -3 Q22 -12 22 0 Q22 12 -3 3Z':'M-3 -2 Q12 -5 22 -10 L16 0 L22 10 Q9 4 -3 2Z',shade(-9,18))
+  for(let i=-3;i<=3;i++)line('M0 0 L19 '+(i*1.7),pale+'a0',.45)
+  g.restore()
+  fill('M34 -5 Q39 -16 46 -16 L52 -5 M49 4 Q51 12 61 13 L58 4 M33 6 Q33 13 43 14 L42 5',shade(-12,24))
+  for(let i=0;i<6;i++)line('M'+(36+2*i)+' -6 L'+(45+i)+' '+(-15+i*1.6),dark+'70',.4)
+  const d=loach?'M0 1 Q4 -7 17 -7 Q46 -7 79 -3 L79 3 Q48 7 14 7 Q3 7 0 1Z':'M0 -2 Q24 -18 64 -5 L79 -2 L79 2 Q25 20 0 -2'
+  fill(d,shade(-h,2*h,dark,base,pale))
+  g.save();g.clip(new Path2D(d))
+  if(loach){
+   for(let i=0;i<11;i++){
+    oval(15+i*5.5,1,2.1,2.4,dark,i*.7)
+    oval(13+i*5.5,-4,1.7,1,dark)
+   }
+   oval(76,-1.4,1.4,1.4,'#252528')
+   line('M2 1 L8 -2',dark,1)
+  }else{
+   line('M12 1 Q36 -1 80 0','#353f33',1.8)
+   line('M12 0 Q36 -2 78 -1',pale,1)
+   for(let i=0;i<18;i++)line('M'+(17+i*3)+' -6 q3 2 0 4 M'+(17+i*3)+' 2 q3 2 0 4',pale+'77',.55)
+  }
+  g.restore()
+  if(loach)line('M1 2 Q1 6 5 7 M3 2 Q4 6 9 6',dark,.5)
+  eye(8,-1.8,loach?1.5:2.1)
+  line('M13 -4 Q17 0 13 4',dark,.6)
+  oval(22,4,7,2.2,shade(1,7),.38+.1*pulse)
+ }
+ g.restore()
+}
+
+// Side view in the observation card's 400 × 208 coordinate system.
+// Coordinates of visible snout and tail tips in the 400-unit detail view.
+const profileBounds={silver:[23,373],koi:[29,376],carp:[29,374],pang:[31,371],mako:[29,374],
+ gold:[35,342],mandarin:[22,373],yellowcat:[52,366],deep:[29,374]}
+function drawScaledProfile(g,time,f){
+ const bounds=profileBounds[f.kind]
+ if(!bounds)return false
+ const [left,right]=bounds
+ // The largest naturally spawned fish is 94 * 1.15 units long.
+ const scale=3.18*(f.size??f.spec.length)/(right-left)
+ g.save()
+ g.translate(200,104);g.scale(scale,scale);g.translate(-(left+right)/2,-104)
+ const drawn=drawSideProfile(g,time,f.kind,f.pattern)
+ g.restore()
+ return drawn
+}
+const koiMarks=[[2,8,7],[6,12,8],[9,10,8],[13,8,6]]
+function koiColor(pattern,index){
+ return pattern===2&&index===9?'#293d40':pattern===1?'#e99024':'#ed532d'
+}
+const profileStyles={
+ deep:[.86,'#092f40','#155264','#277384','#508e91','#83ada4','#143f50'],
+ silver:[1,'#235566','#78afba','#ecffff','#c3e1df','#fffce0','#68a69f'],
+ koi:[1,'#a6aea0','#ede9d5','#fffdf2','#f9f0da','#d6bf99','#d7b987'],
+ carp:[1,'#30473e','#647561','#a69973','#d7cba5','#fcf4da','#594c38'],
+ pang:[1,'#345485','#abc3d8','#e1f2f6','#b7d8f1','#f4eab4','#dc3b48'],
+ mako:[.64,'#143957','#24759a','#61aeba','#c7e3ca','#fff0c2','#ef6017'],
+ gold:[1,'#b5360d','#e8590d','#ff8a15','#ffb840','#fff4ac','#e4500d'],
+ mandarin:[.91,'#303d27','#657637','#a7a54e','#dace81','#fff2b9','#59572a'],
+ yellowcat:[.53,'#1a2c30','#3e4840','#b69932','#ffd64a','#fff4ae','#8b581e']
+}
+for(const [id,v] of Object.entries(shallows)){
+ profileStyles[id]=v.colors
+ profileBounds[id]=['shrimp','crayfish','crab'].includes(id)?[48,352]:[34,366]
+}
+// Shellfish show their dorsal outline in the small journal oval.
+function drawCatchView(g,time,kind,pattern,observing){
+ if(observing||!['shrimp','crayfish','crab'].includes(kind))
+  return drawSideProfile(g,time,kind,pattern)
+ g.save()
+ if(kind==='crab'){
+  g.translate(200,114)
+  g.scale(2.12,2.12)
+  g.rotate(Math.PI/2)
+  g.translate(-50,0)
+ }else{
+  g.translate(47,104)
+  g.scale(3.06,3.06)
+ }
+ paintShallowsAnimal(g,kind,true,0)
+ g.restore()
+ return true
+}
+function drawSideProfile(g,time,kind,pattern=0){
+ if(shallows[kind]){
+  const [left,right]=profileBounds[kind],unit=(right-left)/100
+  g.save();g.translate(left,104+1.5*Math.sin(time*2));g.scale(unit,unit)
+  paintShallowsAnimal(g,kind,false,time*2.7)
+  g.restore();return true
+ }
+ const style=profileStyles[kind]
+ if(!style)return false
+ const [height,back,shoulder,side,lower,belly,finColor]=style
+ const gold=kind==='gold',cat=kind==='yellowcat',bass=kind==='mandarin'
+ const carp=kind==='carp'
+ const breath=Math.sin(time*2.8),beat=Math.sin(time*2.1)
+ g.save()
+ g.translate(0,2*Math.sin(time*1.5))
+ g.translate(cat?26:gold?15:0,103);g.scale(cat ? .91 : gold ? .69 : 1,height);g.translate(0,-103)
+ function wash(y,h,...colors){
+  const ramp=g.createLinearGradient(0,y,0,y+h)
+  colors.forEach((color,i)=>ramp.addColorStop(i/(colors.length-1),color))
+  return ramp
+ }
+ function fill(d,color){
+  g.fillStyle=color
+  g.fill(new Path2D(d))
+ }
+ function ink(d,color,width=1){
+  g.strokeStyle=color;g.lineWidth=width;g.stroke(new Path2D(d))
+ }
+ function eye(x,y,r,color){
+  g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=color;g.fill()
+ }
+ function fin(d,y,h,count,ray){
+  g.save()
+  fill(d,carp?wash(y,h,'#354641de','#918661cc','#594c38c9'):wash(y,h,finColor+'ee',side+'ce',finColor+'f0'))
+  g.clip(new Path2D(d))
+  for(let i=0;i<=count;i++){
+   const path=ray(i/count)
+   ink(path,'#fff0bb80',1.35)
+   g.translate(0,1.3);ink(path,'#3c352e55',.7);g.translate(0,-1.3)
+  }
+  g.restore()
+ }
+ if(kind==='silver'||kind==='koi'){
+  const silver=kind==='silver'
+  const swing=Math.sin(time*(silver?4.5:1.85))
+  const accent=pattern===1?'#e99024':'#ed532d'
+  g.save();g.translate(296,104);g.rotate(swing*(silver ? .085 : .06))
+  fin(silver?'M-12 -6 Q32 -12 77 -35 Q65 -12 39 0 Q62 11 77 34 Q31 12 -12 6Z':
+   'M-15 -13 C23 -14 48 -50 80 -46 Q76 -24 51 1 Q73 21 77 45 C42 47 20 14 -15 12Z',
+   -46,92,18,u=>'M-8 '+(u*14-7)+' Q35 '+(u*30-15)+' 85 '+((u-.5)*(silver?74:104)))
+  g.restore()
+  if(silver){
+   fin('M184 89 Q196 68 209 65 L231 94Z',65,30,7,u=>'M185 90 L'+(208+27*u)+' '+(64+28*u))
+   fin('M194 116 Q236 150 252 114Z',115,25,10,u=>'M'+(195+50*u)+' 114 l17 26')
+   fin('M139 118 Q157 142 175 137 L162 116Z',116,24,6,u=>'M140 116 L177 '+(123+18*u))
+  }else{
+   fin('M116 69 Q147 35 156 23 C171 43 217 39 245 84Z',23,60,17,u=>'M'+(120+120*u)+' 74 L'+(159+92*u)+' '+(17+47*u))
+   for(const [x,y] of [[142,139],[214,130]]){
+    g.save();g.translate(x,y)
+    fin('M0 0 Q14 39 51 32 Q37 19 34 -6Z',0,34,9,u=>'M4 0 L'+(11+46*u)+' 38')
+    g.restore()
+   }
+  }
+  const d=silver?'M23 102 C49 90 93 79 149 82 S255 99 301 98 L301 110 C252 108 185 127 111 127 Q45 125 23 105Z':
+   'M29 108 Q45 93 63 88 C111 53 148 45 193 58 C233 68 259 93 302 92 L302 116 C246 117 211 156 143 155 Q75 154 29 114Z'
+  fill(d,wash(silver?82:52,silver?45:104,back,shoulder,side,lower,belly))
+  g.save();g.clip(new Path2D(d))
+  if(silver){
+   ink('M37 100 Q102 67 297 102','#306276aa',4)
+   ink('M61 104 Q132 99 300 104','#428a9bb0',4)
+   ink('M63 102 Q132 98 300 103','#fffef0',2.4)
+   for(let i=0;i<38;i++){
+    const x=70+i*6
+    ink('M'+x+' 91 l5 9 -5 14','#539ba445',1)
+    eye(x,106+Math.sin(i)*1.3,1.25,'#fffefa')
+   }
+  }else{
+   for(const [i,r] of koiMarks){
+    const x=29+347*i/20,y=({2:78,6:62,9:60,13:83})[i]
+    g.save();g.translate(x,y);g.scale(r*3.35,r*3.5)
+    fill('M-1 -.4 Q-.75 -1 .35 -.91 Q1.1 -.8 .84 .2 C1 .88 .41 1.27 -.09 1 Q-.88 1 -.73 .42 Q-1.22 .3 -1 -.4',koiColor(pattern,i))
+    g.restore()
+   }
+   for(let j=0;j<10;j++)for(let i=0;i<18;i++){
+    const x=88+i*12+6*(j%2),y=52+j*11
+    ink('M'+x+' '+y+' q12 7 0 14','#826b4736',.9)
+    ink('M'+x+' '+y+' q6 3 5 7','#fffceb85',1.2)
+   }
+   ink('M72 90 Q151 20 249 86','#fff9d83d',8)
+  }
+  g.restore()
+  g.save();g.translate(silver?68:86,104);g.scale(1+.08*breath,silver ? .55 : 1)
+  ink('M-5 -24 Q14 5 -9 29',silver?'#548d98':'#aa8065',1.8)
+  ink('M-8 -22 Q9 6 -12 26','#fffde7',2)
+  g.restore()
+  if(!silver){
+   ink('M30 110 Q48 108 49 118','#b47054',2)
+   ink('M33 114 Q22 127 31 '+(137+3*breath)+' M44 116 Q49 135 66 139','#a87a48',1.8)
+  }else ink('M24 103 Q34 107 45 103',back,1.3)
+  const ex=silver?49:62,ey=silver?101:105
+  eye(ex,ey,8,'#28464a');eye(ex,ey,6.8,silver?'#d3f1ee':'#fac163')
+  eye(ex-1,ey,5.1,'#132c39');eye(ex+1,ey-2,1.6,'white')
+  g.save();g.translate(silver?65:84,silver?108:119);g.rotate(breath*.11)
+  if(silver)g.scale(.8,.46)
+  fin('M0 0 Q33 0 61 22 Q43 41 23 26Z',0,36,10,u=>'M0 0 L'+(72-u*39)+' '+(21+20*u))
+  g.restore();g.restore()
+  return true
+ }
+ if(kind==='pang'){
+  function veil(path,count,ray){
+   fill(path,'#e9f6eda6')
+   g.save();g.clip(new Path2D(path))
+   for(let i=0;i<=count;i++)ink(ray(i/count),'#46658478',1)
+   g.restore()
+  }
+  g.save();g.translate(304,105);g.rotate(.065*beat)
+  veil('M-6 -16 Q35 -42 66 -46 Q72 -23 48 0 Q71 24 65 47 Q39 45 -6 16Z',22,u=>'M-5 '+(u*27-13)+' L73 '+(u*102-51))
+  fill('M-4 -7 L29 -8 L24 0 L32 9 L-4 6Z',wash(-8,17,'#f58922','#c21546','#e65c77'))
+  g.restore()
+  veil('M161 52 Q168 20 192 9 Q266 23 272 93Z',14,u=>'M'+(158+111*u)+' '+(44+45*u)+' L'+(181+126*u)+' '+(95*u*u-16))
+  ink('M184 14 Q193 6 205 13','#da3975bb',6)
+  ink('M207 14 Q242 26 257 48','#fa8749c4',6)
+  veil('M126 159 Q136 195 163 198 Q177 188 178 151Z',8,u=>'M130 153 L'+(142+54*u)+' 212')
+  veil('M183 147 Q179 170 193 191 Q244 191 274 132 L243 118Z',14,u=>'M'+(176+66*u)+' 134 L'+(196+104*u)+' '+(204-57*u*u))
+  ink('M192 190 Q239 192 272 135','#1f3865',4)
+  ink('M190 184 Q232 187 264 141',finColor,7)
+  const d='M31 104 C49 83 110 40 161 42 C215 43 254 88 306 88 L306 122 C229 120 222 167 151 166 Q86 163 31 107Z'
+  fill(d,wash(41,125,back,shoulder,side,lower,belly))
+  g.save();g.clip(new Path2D(d))
+  for(const [x,y,c] of [[117,114,'#36e9fa'],[166,129,'#6798f9'],[207,122,'#d996e2'],[113,160,'#ffca39']]){
+   const glow=g.createRadialGradient(x,y,0,x,y,48)
+   glow.addColorStop(0,c+'99');glow.addColorStop(1,c+'00')
+   g.fillStyle=glow;g.fillRect(x-48,y-48,96,96)
+  }
+  for(let j=0;j<9;j++)for(let i=0;i<23;i++){
+   const x=86+i*10+5*(j%2),y=44+j*15
+   ink('M'+x+' '+y+' q10 12 0 25','#405d922e',1.6)
+   ink('M'+x+' '+y+' l-4 11','#fffde899',2)
+  }
+  ink('M132 86 Q236 105 304 106','#f2accc99',5)
+  ink('M138 85 Q236 103 304 104','#469ae3bc',2.1)
+  fill('M24 99 L78 66 Q105 115 68 143 L28 114Z',wash(73,65,back,'#b3b7ee','#f3b05c'))
+  g.restore()
+  g.save();g.translate(79,107);g.scale(1+.05*breath,1)
+  ink('M0 -23 Q16 10 -8 24','#4e528c',2.6)
+  eye(10,-10,4,'#26bfdc')
+  g.restore()
+  ink('M32 106 L47 112','#b04f45',2)
+  eye(55,103,11,back);eye(55,103,9,'#c7e2ed');eye(55,103,6,'#14204b');eye(58,99,2,'white')
+  g.save();g.translate(88,129);g.rotate(.09*breath)
+  veil('M0 0 Q64 -5 49 16 Q35 27 0 0Z',6,u=>'M0 0 L56 '+(22*u))
+  g.restore();g.restore()
+  return true
+ }
+ // Two lobes flex around the narrow tail base.
+ g.save();g.translate(286,103);g.scale(.97+.03*beat,1);g.rotate(.045*beat)
+ if(gold){
+  for(const sign of [-1,1]){
+   g.save();g.scale(1,sign)
+   fin('M-16 -8 C38 -4 91 -75 188 -65 C152 -48 162 -9 88 -4 Q41 7 -16 8Z',-67,80,14,
+    u=>'M-10 0 Q60 '+(-12-u*19)+' 185 '+(11-u*80))
+   g.restore()
+  }
+ }else if(bass){
+  fin('M-14 -11 Q89 -58 87 -8 Q94 52 -14 11Z',-34,68,18,u=>'M-8 0 L94 '+(u*71-36))
+ }else fin('M-16 -9 C21 -13 45 -44 89 -46 Q81 -20 58 1 Q78 21 84 44 C45 42 28 16 -16 11Z',-46,90,22,
+  u=>'M-6 '+(u*16-8)+' Q38 '+(u*35-17)+' 94 '+(u*103-52))
+ g.restore()
+ if(bass){
+  let d='M100 70'
+  for(let i=0;i<12;i++)d+=' L'+(113+i*11)+' '+(18+i*2)+' l5 15'
+  fin(d+' L254 88Z',20,65,11,u=>'M'+(108+121*u)+' 80 l5 -64')
+ }else if(cat){
+  fin('M107 65 L127 4 L171 69Z',4,54,8,u=>'M113 57 L'+(127+49*u)+' '+(u*53))
+  fill('M202 81 Q243 37 267 98Z',shoulder)
+ }else fin('M113 58 Q129 37 142 17 Q161 28 186 32 Q228 40 245 78Z',17,60,17,
+  u=>'M'+(110+135*u)+' 72 L'+(147+98*u)+' '+(11+36*u))
+ for(const [x,y,len] of (cat?[[147,134,46],[218,119,43]]:[[154,148,46],[222,130,43]])){
+  g.save();g.translate(x,y)
+  fin('M0 0 Q10 39 48 38 L33 -6Z',0,38,8,u=>'M7 0 L'+(5+len*u)+' 43')
+  g.restore()
+ }
+ const body=cat?'M29 104 Q37 80 67 71 C99 53 120 49 154 57 Q226 77 294 92 L294 115 C224 123 175 154 111 151 Q48 145 29 104Z':
+ bass?'M22 90 Q74 86 105 55 Q164 16 244 78 L294 91 L294 116 Q254 116 204 150 Q92 191 22 90Z':'M29 104 Q35 96 54 86 C88 69 105 40 161 42 C221 42 249 93 294 91 Q301 103 294 116 C242 116 224 163 156 163 Q91 164 63 135 Q44 126 35 112 Q25 110 29 104Z'
+ fill(body,wash(42,121,back,shoulder,side,lower,belly))
+ g.save();g.clip(new Path2D(body))
+ const light=g.createRadialGradient(190,83,3,180,96,110)
+ light.addColorStop(0,'#fbfff452');light.addColorStop(1,'#65807a00')
+ g.fillStyle=light;g.fillRect(25,40,280,134)
+ if(!cat)for(let row=-5;row<=5;row++){
+  for(let i=0;i<15;i++){
+   const x=98+i*14+7*(row&1),k=1-.65*((x-150)/160)**2
+   const y=103+row*12*k
+   g.save();g.translate(x,y);g.scale(1,k)
+   const glint=Math.sin(i*35+row*23)
+   fill('M-6 -8 Q13 0 -6 8 Q3 0 -6 -8',glint>.25?'#fff5c944':'#38483a21')
+   ink('M-5 -8 Q12 0 -5 8','#343b323d',.85)
+   ink('M-4 -7 Q4 -4 3 1','#fffad777',1.1)
+   if(row===0)eye(0,1,1,'#574831aa')
+   g.restore()
+  }
+ }
+ if(kind==='mako'){
+  for(let i=0;i<11;i++){
+   const x=103+i*16
+   fill('M'+x+' 38 l13 5 -9 92 -7 -22Z','#1547719e')
+  }
+  ink('M90 103 Q185 119 299 100','#135c82bc',12)
+  ink('M90 99 Q185 115 299 96','#64ffdcce',3)
+ }
+ if(bass||cat||gold){
+  for(let i=0;i<(bass?46:10);i++){
+   const a=75+i*79%213,b=88+48*Math.sin(i*21.3)
+   g.save();g.translate(a,b);g.rotate(i*.89)
+   const r=bass?6+5*Math.sin(i*8)**2:18
+   g.scale(r,r)
+   fill('M-1 0 Q-1 -1 0 -1.5 Q.8 -2 .6 -.5 Q2 1 .4 1 Q-1 2 -1 0',gold?'#ce32048f':back+'bc')
+   g.restore()
+  }
+ }
+ ink('M75 73 Q160 5 252 85','#feffd72e',6)
+ g.restore()
+ g.save();g.translate(36,99);g.scale(1+breath*.022,cat ? .86 : 1)
+ fill('M20 -12 Q38 -25 53 -32 C72 -15 70 26 42 47 L24 33 L12 23Z',carp?wash(-32,79,'#5a6957','#b7a778','#ece0b8'):wash(-32,79,shoulder,side,lower))
+ ink('M52 -27 Q78 11 44 39','#575941be',2)
+ ink('M49 -24 Q72 11 42 36','#fff9cfaa',2)
+ g.restore()
+ ink(bass?'M23 91 Q41 110 83 111':'M29 105 Q39 109 51 105','#594639',1.8)
+ if(!bass)ink('M35 111 Q42 113 48 109','#fff3cd',2)
+ eye(48,96,1.5,'#524f3b')
+ const iris=cat ? .67 : gold ? 1.18 : height<.8 ? .83 : 1
+ g.save();g.translate(68,95);g.scale(iris/(gold ? .69 : 1),iris/height);g.translate(-68,-95)
+ eye(68,95,11,'#454434');eye(68,95,9.6,'#d8ae61');eye(67,95,7,'#182d2a')
+ eye(70,92,2.3,'#fffce3');eye(64,98,1,'#a1bcac')
+ g.restore()
+ if(cat){
+  ink('M35 107 Q-9 138 6 172 M42 111 Q27 188 162 '+(210+5*beat),back,2.6)
+  ink('M44 111 Q39 158 111 190',shoulder,1.6)
+ }
+ g.save();g.translate(97,115);g.rotate(.105*breath)
+ fin('M0 0 Q24 -6 63 18 Q52 36 35 33 Q16 26 0 0',-3,36,11,
+  u=>'M1 1 Q27 '+(u*25)+' 68 '+(9+u*47))
+ g.restore();g.restore()
+ return true
+}
+
 // Length comes from the individual already swimming in this reach.
-const speciesNames={silver:'小银鱼',mako:'马口鱼',pang:'鳑鲏',gold:'小金鱼',carp:'鲫鱼',koi:'锦鲤',deep:'深水大鱼'}
+const speciesNames={silver:'小银鱼',mako:'马口鱼',pang:'鳑鲏',gold:'小金鱼',mandarin:'鳜鱼',yellowcat:'黄颡鱼',...shallowsNames,carp:'鲫鱼',koi:'锦鲤',deep:'深水大鱼'}
 const cmPerUnit=1,bookKey='frog.river.records.v1'
 const notes=$('#notes'),book={}
 PondStore.prefetch(bookKey)
@@ -3821,7 +4412,7 @@ function drawSpecimen(canvas,f,animate){
   g.beginPath();g.arc(200+149*cos(a),102+75*sin(a)+3*sin(time+a),r,0,tau)
   g.lineWidth=1.7;g.strokeStyle='#edfff780';g.stroke()
  }
- const display={...f,spec:{...f.spec,alpha:1},depth:.03,heading:0,x:0,y:0,
+ if(drawCatchView(g,time,f.kind,f.pattern,animate))return;const display={...f,spec:{...f.spec,alpha:1},depth:.03,heading:0,x:0,y:0,
   pace:f.spec.speed*.22,curve:.14*sin(time*2),beat:time*3.3+f.seed,
   trail:f.kind==='koi'?new Float64Array(21):null}
  g.save()
@@ -3837,11 +4428,13 @@ function drawSpecimen(canvas,f,animate){
 // 1) 马口鱼：青蓝亮背、橙红鳍，溪流浅滩的快速群游鱼。
 
 const creatureFish={
+ mandarin:{length:46,speed:17,turn:3.8,width:1.12,alert:68,body:['#354931','#808f48','#cab971'],fin:'#ab9554',alpha:.96},
+ yellowcat:{length:39,speed:22,turn:3,width:.83,alert:65,body:['#293937','#ad872f','#ffde66'],fin:'#bc903b',alpha:.95},
  mako:{length:26,speed:44,turn:4.4,width:.8,alert:82,
   body:['#0f4a61','#3c8f9c','#dff3dd'],fin:'#ec8a3e',alpha:.86},
- // 4) 鳑鲏：小型高体菱形彩鱼，银粉背、青蓝彩虹侧带、橙红腹缘与鳍。
+ // 4) 鳑鲏：小型高体菱形彩鱼，银蓝背、青蓝彩虹侧带、橙红腹缘与鳍。
  pang:{length:15,speed:38,turn:5.2,width:1,alert:74,
-  body:['#b34a6a','#e58b9d','#fbe8df'],fin:'#f2947c',alpha:.9},
+  body:['#254885','#79acc9','#e8fcff'],fin:'#f2947c',alpha:.9},
  // 14) 小金鱼：橙红圆润的小型观赏鱼，背中金橙亮光，橙金半透明飘逸长尾鳍、圆扇大胸鳍。
  gold:{length:22,speed:27,turn:3.5,width:1,alert:76,
   body:['#a9320f','#f2711c','#ffd57a'],fin:'#ff9a48',alpha:.9}
@@ -3849,8 +4442,10 @@ const creatureFish={
 for(const [kind,spec] of Object.entries(creatureFish))fishKinds[kind]=spec
 // 鲫鱼的宽度同时用于投影。
 fishKinds.carp.width=.91
-Object.assign(swimDepth,{mako:.3,pang:.32,gold:.27})
+Object.assign(swimDepth,{mandarin:.66,yellowcat:.72,mako:.3,pang:.32,gold:.27})
 Object.assign(visitKinds,{
+ mandarin:{range:116,speed:95,orbit:.18,probe:.3,bite:.95,turn:6},
+ yellowcat:{range:138,speed:46,orbit:.76,probe:.68,bite:1.2,turn:4},
  mako:{range:134,speed:70,orbit:.52,probe:.56,bite:.8,turn:5.4},
  // 鳑鲏：绕饵快、轻点试探短、咬钩窗口短；错过就偷饵溜走。
  pang:{range:118,speed:66,orbit:.46,probe:.5,bite:.58,turn:6.6},
@@ -3858,6 +4453,8 @@ Object.assign(visitKinds,{
  gold:{range:122,speed:60,orbit:.56,probe:.62,bite:.72,turn:5.0}
 })
 Object.assign(fightKinds,{
+ mandarin:{power:.86,stamina:2.65,period:2.45,run:69},
+ yellowcat:{power:.61,stamina:2.75,period:3.25,run:42},
  mako:{power:.74,stamina:2.35,period:2.2,run:57},
  pang:{power:.44,stamina:1.45,period:1.5,run:47},
  // 小金鱼：中等偏轻的拉力与体力，冲刺节奏平稳。
@@ -3865,8 +4462,19 @@ Object.assign(fightKinds,{
 })
 
 // 其他鱼种走 Demo I 的通用画法；鲫鱼、马口鱼、鳑鲏、小金鱼使用专用花纹。
+registerShallows()
 const basePaintFish=paintFish
 paintFish=function(f,ctx=c,ellipse=oval){
+ if(['shrimp','crayfish','crab'].includes(f.kind)){
+  ctx.save()
+  ctx.globalAlpha=.98-.39*f.depth
+  ctx.translate(30,0);ctx.scale(-1,1)
+  if(f.kind==='crab'&&f!==rig.water?.visitor?.fish&&f!==rig.returning){
+   ctx.translate(50,0);ctx.rotate(Math.PI/2);ctx.translate(-50,0)
+  }
+  paintShallowsAnimal(ctx,f.kind,true,f.beat,shellPose(f))
+  ctx.restore();return
+ }
  if(f.kind==='mako')return paintMakoFish(f,ctx,ellipse)
  if(f.kind==='pang')return paintPangFish(f,ctx,ellipse)
  if(f.kind==='carp')return paintCarpFish(f,ctx,ellipse)
@@ -3938,6 +4546,10 @@ function paintMakoFish(f,ctx,ellipse){
   c.lineWidth=2.5;c.strokeStyle='#0f4f68';c.stroke()
   c.beginPath();c.moveTo(...at(4.5,side*4.1));c.bezierCurveTo(...at(8,side*5.6),...at(12,side*3.8),...at(14.5,side*1.2))
   c.lineWidth=1.05;c.strokeStyle='#b9f2e4';c.stroke()
+  c.strokeStyle='#0c426c';c.lineWidth=1.7
+  for(let i=4;i<=13;i++){
+   c.beginPath();c.moveTo(...at(i));c.lineTo(...at(i+.28,side*(i<10?6:3)));c.stroke()
+  }
  }
  c.restore()
  for(const side of [-1,1]){
@@ -3961,7 +4573,7 @@ function paintMakoFish(f,ctx,ellipse){
  }
 }
 
-// 鳑鲏：俯视修长、体侧略呈菱形（俯视体宽约体长 21%，略宽于小银鱼），银粉背与暖橙腹缘、两侧青蓝彩虹带，橙红半透明胸鳍与分叉尾鳍。
+// 鳑鲏：俯视修长、体侧略呈菱形（俯视体宽约体长 21%，略宽于小银鱼），银蓝背与暖橙腹缘、两侧青蓝彩虹带，半透明胸鳍与红色尾根。
 function paintPangFish(f,ctx,ellipse){
  const c=ctx,oval=ellipse
  const s=f.spec,beat=f.beat,curve=f.curve
@@ -3974,10 +4586,10 @@ function paintPangFish(f,ctx,ellipse){
   return [x-si*v,y+co*v]
  }
  const alpha=s.alpha*(1-.45*f.depth)
- // 橙红半透明胸鳍与分叉尾鳍。
+ // 半透明胸鳍与红色尾根。
  c.globalAlpha=alpha*.9
  const fins=c.createLinearGradient(...at(3),...at(20))
- fins.addColorStop(0,'#ffc48f');fins.addColorStop(.5,'#ff7e58');fins.addColorStop(1,'#e8524f')
+ fins.addColorStop(0,'#d3e5ccaa');fins.addColorStop(.5,'#e74451');fins.addColorStop(1,'#d0e8eeaa')
  c.fillStyle=fins
  for(const side of [-1,1]){
   const flap=side*(14.2+2.2*sin(beat*.7))
@@ -4008,15 +4620,15 @@ function paintPangFish(f,ctx,ellipse){
  c.globalAlpha=alpha
  const bodyGrad=c.createLinearGradient(0,-11,0,11)
  const light=.5-.14*(sin(f.heading)+cos(f.heading))
- bodyGrad.addColorStop(0,'#c24166');bodyGrad.addColorStop(light*.68,'#f096a4')
- bodyGrad.addColorStop(light,'#fff2e8');bodyGrad.addColorStop(light+.32*(1-light),'#ff8f66')
- bodyGrad.addColorStop(1,'#c24166')
+ bodyGrad.addColorStop(0,'#254885');bodyGrad.addColorStop(light*.68,'#79acc9')
+ bodyGrad.addColorStop(light,'#e8fcff');bodyGrad.addColorStop(light+.32*(1-light),'#a79ed7')
+ bodyGrad.addColorStop(1,'#254885')
  c.fillStyle=bodyGrad;c.fill(outline)
  c.save();c.clip(outline)
  for(const side of [-1,1]){
-  // 暖橙红腹缘。
+  // 蓝紫珠光。
   const warm=c.createLinearGradient(...at(5,side*5),...at(15,side*1.2))
-  warm.addColorStop(0,'#ff8552a8');warm.addColorStop(.6,'#f2634a80');warm.addColorStop(1,'#f8a47a60')
+  warm.addColorStop(0,'#5a9bc858');warm.addColorStop(.6,'#b192d758');warm.addColorStop(1,'#e7bfd044')
   c.fillStyle=warm
   c.beginPath();c.moveTo(...at(3.6,side*5.4));c.quadraticCurveTo(...at(9,side*9.2),...at(15,side*1.4))
   c.lineTo(...at(13,side*.7));c.lineTo(...at(5,side*.7));c.closePath();c.fill()
@@ -4558,6 +5170,836 @@ drawSubmerged=function(){baseDrawSubmerged();drawTadpoles()}
 const baseUpdateFish=updateFish
 updateFish=function(dt){baseUpdateFish(dt);updateTadpoles(dt)}
 
+// Half-width at 5% intervals from the snout to the tail base.
+const yellowcatWidths=[0,6.7,8.7,10,10.5,9.6,8.6,7.8,7.1,6.4,5.8,5.1,4.5,3.8,3.2,2.6,2.1]
+function paintBottomMarks(g,f,at,outline){
+ if(f.kind==='loach'||f.kind==='gudgeon'){
+  g.save();g.clip(outline)
+  if(f.kind==='loach'){
+   g.fillStyle='#684423'
+   for(let i=3;i<16;i+=2){
+    g.beginPath();g.ellipse(...at(i),2.4,3,i*.4,0,tau);g.fill()
+   }
+  }else{
+   for(const d of [-1,1]){
+    g.beginPath();g.moveTo(...at(3,d*4));g.quadraticCurveTo(...at(9,d*7),...at(16,d))
+    g.strokeStyle='#343b28';g.lineWidth=1.8;g.stroke()
+   }
+  }
+  g.restore();return
+ }
+ if(f.kind==='silver'){
+  g.save();g.clip(outline)
+  g.strokeStyle='#f6fff9';g.lineWidth=2
+  for(const d of [-1,1]){
+   g.beginPath();g.moveTo(...at(3,d*4));g.quadraticCurveTo(...at(8,d*6),...at(15,d));g.stroke()
+  }
+  g.restore();return
+ }
+ if(f.kind!=='mandarin'&&f.kind!=='yellowcat')return
+ g.save()
+ if(f.kind==='yellowcat'){
+  g.strokeStyle='#634920';g.lineWidth=.52
+  for(const side of [-1,1]){
+   g.beginPath();g.moveTo(...at(1,side*4))
+   g.quadraticCurveTo(...at(0,side*15),...at(6,side*(17+sin(f.beat))))
+   g.stroke()
+  }
+ }
+ g.clip(outline)
+ if(f.kind==='yellowcat'){
+  g.fillStyle='#29393799'
+  for(const i of [4,7,10,14]){
+   g.beginPath();g.ellipse(...at(i,2*sin(i)),2,4,i,0,tau);g.fill()
+  }
+  g.strokeStyle='#7b5429aa';g.lineWidth=.7
+  g.beginPath();g.moveTo(...at(5));g.quadraticCurveTo(...at(10),...at(15));g.stroke()
+  g.restore();return
+ }
+ g.fillStyle='#172f24ba'
+ for(let i=3;i<=13;i+=2){
+  const [u,v]=at(i,4*sin(i*2))
+  g.beginPath();g.ellipse(u,v,3,5,i*.41,0,tau);g.fill()
+  g.beginPath();g.ellipse(...at(i,-5*sin(i*2)),2,2.7,i,0,tau);g.fill()
+ }
+ g.restore()
+}
+
+function paintKoiPatches(g,f,at){
+ for(const d of [-1,1]){
+  g.beginPath();g.moveTo(...at(1,d*4));g.quadraticCurveTo(...at(0,d*10),...at(3,d*12))
+  g.strokeStyle='#9b7247';g.lineWidth=.85;g.stroke()
+ }
+ for(const [i,r,width] of koiMarks){
+  const offset=(i===2?0:i===9?-3:3)*cos(f.seed)
+  const [x,y]=at(i,offset),[u,v]=at(i+1,offset)
+  g.save();g.translate(x,y);g.rotate(atan2(v-y,u-x));g.scale(r,width)
+  g.fillStyle=koiColor(f.pattern,i)
+  g.fill(new Path2D('M-1 -.36 Q-.84 -1.2 .06 -.91 Q1.06 -1.2 .87 -.09 Q1.26 .78 .36 .88 Q-.24 1.31 -.66 .61 Q-1.26 .51 -1 -.36'))
+  g.restore()
+ }
+}
+
+// 随机出鱼：抛竿后长时间无鱼咬钩，鱼饵留在原地，按落点环境随机抽其他鱼过来吃饵。
+// 所有落点都可触发；草丛边 / 古树深潭 / 其他明水使用不同的鱼种权重表。
+const hiddenCfg={
+ idleTime:15,          // 秒：无咬钩多久后进入随机抽卡
+ firstRoll:[.25,1.1],  // 进入随机抽卡后首次出鱼延迟
+ // 之后每次鱼离开后的来鱼间隔：短/中/长三档混合，避免均匀固定间隔；短间隔像鱼群跟着动静，长间隔像水面安静下来
+ rollGap:{
+  short:[1.0,2.4],mid:[3.2,6.8],long:[9,16],
+  weights:[.28,.46,.26]  // 短/中/长概率
+ },
+ leaveDur:1.35,        // 旧字段保留兼容；新离开逻辑按距离/最长时长收尾
+ leaveDistAlarm:[68,116],  // 受惊离开时至少游开的距离（另加鱼体大小）
+ leaveDistCalm:[46,78],    // 试口/自然离开时游开的距离
+ leaveMax:4.6,         // 离开游动最长时长兜底
+ grassPad:26,          // 草丛点位判定半径（另加草叶长度的一部分）
+ pools:{
+  // 草丛边：小型鱼、底栖与藏身鱼
+  grass:[['silver',20],['gudgeon',16],['pang',14],['gold',11],['loach',10],['mako',8],
+   ['shrimp',8],['crab',4],['yellowcat',4],['carp',3],['koi',2]],
+  // 古树深潭：深水大鱼、伏击鱼与底栖鱼
+  deep:[['deep',26],['yellowcat',18],['mandarin',16],['carp',12],['koi',10],['loach',7],
+   ['crayfish',5],['crab',3],['gudgeon',3]],
+  // 其他明水：最常见的小鱼与偶尔路过的稀客
+  open:[['silver',16],['gudgeon',14],['pang',12],['gold',10],['mako',9],['carp',8],['loach',8],
+   ['shrimp',6],['yellowcat',6],['mandarin',4],['koi',4],['crayfish',2],['crab',1]]
+ }
+}
+const hiddenGuests=new Set()
+const hiddenSilt={clouds:[],parts:[]}
+
+// 落点环境：靠近水草记作草丛边，古树深潭记作深潭，其余为明水。
+function hiddenPoolAt(u,v){
+ const id=Math.floor(u/L)
+ const habitat=tiles.get(id)?.habitat||plantsFor(id).habitat
+ for(const g of habitat.grass){
+  if(hypot(u-g.x,v-g.y)<hiddenCfg.grassPad+g.len*.45)return 'grass'
+ }
+ if(theme(id)===4)return 'deep'
+ return 'open'
+}
+// 来鱼间隔：首鱼短促；之后用三档混合（短/中/长）+ 档内三角分布，不落在均匀固定区间里。
+function hiddenRollDelay(first){
+ if(first){
+  const r=Math.random()
+  return hiddenCfg.firstRoll[0]+Math.pow(r,1.55)*(hiddenCfg.firstRoll[1]-hiddenCfg.firstRoll[0])
+ }
+ const g=hiddenCfg.rollGap,w=g.weights,r=Math.random()
+ const band=r<w[0]?g.short:r<w[0]+w[1]?g.mid:g.long
+ const x=(Math.random()+Math.random())*.5
+ return band[0]+x*(band[1]-band[0])
+}
+function hiddenSpawnBlocked(l,clear){
+ for(const g of hiddenGuests){
+  const q=g.guest
+  if(q&&q.lure===l&&q.leaving&&fish.includes(g)&&hypot(g.x-q.escapeX,g.y-q.escapeY)<clear)return true
+ }
+ return false
+}
+function hiddenRoll(pool,rng=Math.random){
+ const weights=hiddenCfg.pools[pool]||hiddenCfg.pools.open
+ const kind=pick(rng,weights),spec=fishKinds[kind]
+ return {kind,pool,size:spec.length*(.83+rng()*.32),pattern:Math.floor(rng()*3)}
+}
+function hiddenInitCast(w){
+ w.lure={state:'bait',idle:0,sinkT:0,nextRoll:0,guest:null,rollCount:0,lastPool:null,taken:false,attract:false}
+}
+// 鱼吞饵/被钓起后本竿饵没了：停止固定鱼群试探与随机抽鱼，只留浮漂等玩家收线重抛。
+function takeBait(w,reason){
+ const l=w?.lure
+ if(!l||l.state==='gone'||l.state==='taken')return
+ l.state='gone';l.taken=reason||true
+}
+
+// 泥沙：软团 + 颗粒，盖在鱼群绘制之上、浮漂之下，遮住随机出鱼的出现位置。
+function hiddenSiltBurst(x,y,power=1,life=2.6){
+ if(hiddenSilt.clouds.length>=6)hiddenSilt.clouds.shift()
+ if(hiddenSilt.parts.length>=90)hiddenSilt.parts.splice(0,hiddenSilt.parts.length-90+20)
+ const flow=currentAt(x,y)
+ hiddenSilt.clouds.push({x,y,r0:9+7*power,r1:42+42*power,life,age:0,seed:Math.random()*tau,flow})
+ const n=Math.round(14+11*power)
+ for(let i=0;i<n;i++){
+  const a=Math.random()*tau,d=Math.random()*16*power
+  hiddenSilt.parts.push({x:x+cos(a)*d,y:y+sin(a)*d,
+   vx:cos(a)*(10+Math.random()*26)*power+flow.dx*.2,
+   vy:sin(a)*(8+Math.random()*20)*power+flow.dy*.2,
+   r:1.2+Math.random()*2.4*power,life:.9+Math.random()*1.4,age:0,
+   a:(.42+Math.random()*.34)*Math.min(1,.55+power*.55),
+   color:Math.random()<.45?'#6f5a3d':'#b09468'})
+ }
+}
+function updateHiddenSilt(dt){
+ for(const cl of hiddenSilt.clouds){
+  cl.age+=dt
+  const flow=currentAt(cl.x,cl.y)
+  cl.x+=flow.dx*.22*dt;cl.y+=flow.dy*.22*dt
+ }
+ hiddenSilt.clouds=hiddenSilt.clouds.filter(cl=>cl.age<cl.life)
+ for(const p of hiddenSilt.parts){
+  p.age+=dt
+  const flow=currentAt(p.x,p.y)
+  p.vx+=(flow.dx*.35-p.vx)*(1-Math.exp(-dt*1.6))
+  p.vy+=(flow.dy*.35-p.vy)*(1-Math.exp(-dt*1.6))
+  p.x+=p.vx*dt;p.y+=p.vy*dt
+ }
+ hiddenSilt.parts=hiddenSilt.parts.filter(p=>p.age<p.life)
+}
+function drawHiddenSilt(){
+ if(!hiddenSilt.clouds.length&&!hiddenSilt.parts.length)return
+ c.save()
+ for(const cl of hiddenSilt.clouds){
+  const q=clamp(cl.age/cl.life,0,1)
+  const grow=1-Math.pow(1-q,1.8)
+  const fade=Math.pow(1-q,1.25)*Math.min(1,q/.05)
+  const r=cl.r0+(cl.r1-cl.r0)*grow
+  for(let i=0;i<5;i++){
+   const a=cl.seed+i*1.7+cl.age*(i%2?.42:-.36)
+   const ox=i?cos(a)*r*.36:0,oy=i?sin(a)*r*.24:0,rr=i?r*(.5+.1*sin(cl.seed+i)):r
+   const gr=c.createRadialGradient(cl.x+ox,cl.y+oy,0,cl.x+ox,cl.y+oy,rr)
+   gr.addColorStop(0,'rgba(172,146,104,'+(.52*fade)+')')
+   gr.addColorStop(.55,'rgba(146,122,86,'+(.32*fade)+')')
+   gr.addColorStop(1,'rgba(126,106,76,0)')
+   c.fillStyle=gr
+   c.beginPath();c.arc(cl.x+ox,cl.y+oy,rr,0,tau);c.fill()
+  }
+ }
+ for(const p of hiddenSilt.parts){
+  const q=clamp(p.age/p.life,0,1),k=.6+q*.9
+  c.globalAlpha=Math.pow(1-q,2)*p.a
+  oval(p.x,p.y,p.r*k,p.r*.72*k,p.color)
+ }
+ c.restore()
+}
+
+function hiddenRemoveGuest(g){
+ const i=fish.indexOf(g)
+ if(i>=0)fish.splice(i,1)
+ hiddenGuests.delete(g)
+ if(g.guest?.lure?.guest===g)g.guest.lure.guest=null
+}
+function hiddenSpawnGuest(w){
+ const l=w.lure,b=w.bait
+ const roll=hiddenRoll(hiddenPoolAt(b.x,b.y))
+ const spec=fishKinds[roll.kind],k=visitKinds[roll.kind]
+ if(!spec||!k)return null
+ const ang=Math.random()*tau,dist=22+Math.random()*24
+ const x=b.x+cos(ang)*dist
+ const y=clamp(b.y+sin(ang)*dist,bank(x,-1)+18,bank(x,1)-18)
+ const heading=atan2(b.y-y,b.x-x)
+ const f={kind:roll.kind,spec,size:roll.size,pattern:roll.pattern,
+  flock:{gx:b.x,gy:b.y,phase:Math.random()*tau},
+  heading,x,y,vx:cos(heading)*spec.speed,vy:sin(heading)*spec.speed,
+  beat:Math.random()*tau,trail:roll.kind==='koi'?new Float64Array(21).fill(heading):null,
+  seed:Math.random()*tau,panic:0,curve:0,yaw:0,depth:swimDepth[roll.kind]??.4,
+  pace:k.speed*.65,home:b.x,
+  guest:{lure:l,pool:roll.pool,bx:b.x,by:b.y,leaving:false,leaveAt:0}}
+ fish.push(f);hiddenGuests.add(f)
+ w.visitor={fish:f,k,state:'approach',age:0,radius:17+.42*f.size,side:Math.random()<.5?-1:1}
+ if(typeof bitePrepareVisit==='function')bitePrepareVisit(w,w.visitor)
+ l.guest=f;l.rollCount++;l.lastPool=roll.pool
+ // 出现在泥沙团里：小股泥沙补在鱼的位置，避免清水里凭空出现。
+ hiddenSiltBurst(x,y,.55,1.9)
+ ripple(b.x,b.y,16)
+ return f
+}
+function hiddenStartLeave(w,f,alarm){
+ if(!f?.guest||f.guest.leaving)return
+ const q=f.guest,b=w?.bait
+ // 离开方向：背离鱼饵；如果鱼身几乎压在鱼饵上，就用当前朝向偏一侧，保证先转身再游开。
+ const ex=b?.x??q.bx,ey=b?.y??q.by
+ let a=atan2(f.y-ey,f.x-ex)
+ if(hypot(f.x-ex,f.y-ey)<3)a=f.heading+(Math.random()<.5?-1:1)*.9
+ const sizeK=clamp(f.size/70,.75,1.35),range=alarm?hiddenCfg.leaveDistAlarm:hiddenCfg.leaveDistCalm
+ q.leaving=true;q.leaveStart=t;q.leaveAlarm=!!alarm
+ q.escapeX=ex;q.escapeY=ey
+ q.leaveHeading=a+(Math.random()-.5)*.55
+ q.leaveSeed=Math.random()*tau
+ q.leaveDist=range[0]+Math.random()*(range[1]-range[0])+sizeK*8
+ q.leaveSpeed=clamp((f.spec?.speed||40)*(alarm?.98:.78),30,62)*(.86+Math.random()*.28)
+ q.leaveTurn=alarm?6.2:3.6
+ q.leaveTravel=0
+ if(w?.lure){
+  w.lure.guest=null
+  if(w.lure.state==='bait'&&w.lure.attract)w.lure.nextRoll=t+hiddenRollDelay(false)
+ }
+}
+// 进入 wait 后每帧调用（在 updateVisit 之前）：计时；满 idleTime 后鱼饵不消失，进入随机抽卡按间隔抽鱼。
+function updateHiddenCast(dt){
+ if(rig.state!=='wait'||!rig.water)return
+ const w=rig.water
+ if(!w.lure)hiddenInitCast(w)
+ const l=w.lure,v=w.visitor
+ if(l.state!=='bait')return
+ if(l.attract){
+  if(!v&&t>=l.nextRoll){
+   // 上一条鱼还没游开时先等它离开鱼饵附近，避免两条鱼在饵边叠在一起凭空出现
+   if(!hiddenSpawnBlocked(l,52))hiddenSpawnGuest(w)
+  }
+  return
+ }
+ if(v&&(v.state==='bite'||v.state==='feint'))l.idle=0
+ else l.idle+=dt
+ if(l.idle>=hiddenCfg.idleTime&&!v){
+  l.attract=true
+  l.nextRoll=t+hiddenRollDelay(true)
+  ripple(w.x,w.y,14)
+ }
+}
+function updateHiddenGuests(dt){
+ for(const g of [...hiddenGuests]){
+  if(!fish.includes(g)){hiddenGuests.delete(g);continue}
+  const q=g.guest
+  if(!q.leaving)continue
+  if(rig.returning===g){
+   // 被放生的随机鱼落回水里后再从落水点开始游开一段，避免刚放生就原地消失
+   q.escapeX=g.x;q.escapeY=g.y;q.leaveStart=t;q.leaveTravel=0
+   continue
+  }
+  if(q.leaveAlarm&&shellStep(g,dt,true,{x:q.escapeX,y:q.escapeY}))continue
+  const age=t-q.leaveStart
+  const ex=q.escapeX??q.bx,ey=q.escapeY??q.by,fromD=hypot(g.x-ex,g.y-ey)
+  // 背离鱼饵游开，带一点轻微摆荡和岸线避让，不是直线瞬移；先加速再匀速。
+  let want=q.leaveHeading+.2*Math.sin(age*1.65+q.leaveSeed)+.1*Math.sin(age*3.1+q.leaveSeed*1.7)
+  const look=26,nx=g.x+cos(want)*look,ny=g.y+sin(want)*look
+  const nyc=clamp(ny,bank(nx,-1)+16,bank(nx,1)-16)
+  want=atan2(nyc-g.y,nx-g.x)
+  const maxTurn=q.leaveTurn||4.2
+  const turn=clamp(atan2(sin(want-g.heading),cos(want-g.heading))*maxTurn,-maxTurn*.72,maxTurn*.72)
+  g.heading+=turn*dt;g.yaw=turn
+  const accel=smooth(clamp(age/.28,0,1))
+  const pace=(q.leaveSpeed||44)*(.36+.64*accel)
+  g.pace=pace
+  g.curve+=(clamp(turn*g.size/Math.max(pace,20),-1.2,1.2)-g.curve)*(1-Math.exp(-dt*8))
+  const oldX=g.x,oldY=g.y
+  g.x+=cos(g.heading)*pace*dt;g.y+=sin(g.heading)*pace*dt
+  g.y=clamp(g.y,bank(g.x,-1)+10,bank(g.x,1)-10)
+  if(dt>0){
+   g.vx=(g.x-oldX)/dt;g.vy=(g.y-oldY)/dt
+   const step=hypot(g.x-oldX,g.y-oldY)
+   q.leaveTravel=(q.leaveTravel||0)+step
+   if(g.trail)followHead(g,step)
+  }
+  g.depth+=(.5-g.depth)*(1-Math.exp(-dt*3.2))
+  g.beat+=dt*(8+pace/5)
+  const outView=Math.abs(g.x-cx)>surface.width/zoom/2+70||Math.abs(g.y-cy)>surface.height/(zoom*projection*2)+60
+  // 至少游开一段距离才消失（细小鱼在远处补一小团水雾/泥沙柔和收尾），不会在饵边原地凭空没掉
+  if((fromD>=(q.leaveDist||60)&&age>=.45)||age>=hiddenCfg.leaveMax||outView){
+   if(!outView){hiddenSiltBurst(g.x,g.y,q.leaveAlarm?.3:.24,1.15);ripple(g.x,g.y,8)}
+   hiddenRemoveGuest(g)
+  }
+ }
+}
+
+// —— 接入现有垂钓管线（只包装，不改 bite.js / fight.js / catch.js 逻辑）——
+const hiddenBaseSplashDown=splashDown
+splashDown=function(){hiddenBaseSplashDown();if(rig.water)hiddenInitCast(rig.water)}
+const hiddenBaseUpdateVisit=updateVisit
+updateVisit=function(dt){updateHiddenCast(dt);hiddenBaseUpdateVisit(dt)}
+const hiddenBaseNoticeFloat=noticeFloat
+noticeFloat=function(w){
+ if(w?.lure&&(w.lure.state!=='bait'||w.lure.attract))return
+ hiddenBaseNoticeFloat(w)
+}
+const hiddenBaseLeaveFloat=leaveFloat
+leaveFloat=function(w,alarm){
+ const f=w?.visitor?.fish
+ if(f?.guest)hiddenStartLeave(w,f,!!alarm)
+ hiddenBaseLeaveFloat(w,alarm)
+}
+const hiddenBaseFinishFishing=finishFishing
+finishFishing=function(){
+ const w=rig.water
+ if(w?.lure?.guest)hiddenStartLeave(w,w.lure.guest)
+ hiddenBaseFinishFishing()
+}
+const hiddenBaseBaitVisible=baitVisible
+baitVisible=function(w){
+ const l=w?.lure
+ if(l?.state==='gone')return false
+ // 试口/假口/真口（尚未被吃掉或提竿）期间饵都留在水里可见，方便看清走漂时饵被拖走。
+ if(l?.state==='bait'&&w?.visitor&&!w.fight)return true
+ return hiddenBaseBaitVisible(w)
+}
+const hiddenBaseDrawLeader=drawLeader
+drawLeader=function(){
+ if(rig.state==='wait'&&rig.water?.lure&&!['bait','gone'].includes(rig.water.lure.state))return
+ hiddenBaseDrawLeader()
+}
+const hiddenBaseUpdateFish=updateFish
+updateFish=function(dt){hiddenBaseUpdateFish(dt);updateHiddenGuests(dt);updateHiddenSilt(dt)}
+const hiddenBaseDrawRings=drawRings
+drawRings=function(){hiddenBaseDrawRings();drawHiddenSilt()}
+// 来意与漂相：鱼来不一定咬实，浮漂不总是"点两下就黑漂"；真口有提竿窗口，错过会耗饵。
+const bitePlanCfg={
+ forceIntent:null,   // 调试：'take'|'nibble'|'feint'；测试可设 window.__forceTake=true 走固定旧节奏
+ forceSignal:null,   // 调试：'black'|'slow'|'drag'|'liftSink'
+ intents:{
+  default:{take:62,nibble:24,feint:14},
+  silver:{take:68,nibble:23,feint:9},
+  gudgeon:{take:70,nibble:22,feint:8},
+  pang:{take:68,nibble:24,feint:8},
+  gold:{take:66,nibble:24,feint:10},
+  mako:{take:64,nibble:24,feint:12},
+  loach:{take:58,nibble:28,feint:14},
+  carp:{take:44,nibble:34,feint:22},
+  koi:{take:50,nibble:30,feint:20},
+  deep:{take:48,nibble:32,feint:20},
+  mandarin:{take:78,nibble:12,feint:10},
+  yellowcat:{take:72,nibble:18,feint:10},
+  shrimp:{take:55,nibble:38,feint:7},
+  crayfish:{take:55,nibble:37,feint:8},
+  crab:{take:52,nibble:38,feint:10}
+ },
+ finals:{
+  default:[['black',40],['slow',20],['drag',18],['liftSink',22]],
+  silver:[['black',46],['slow',12],['drag',20],['liftSink',22]],
+  gudgeon:[['black',44],['slow',14],['drag',20],['liftSink',22]],
+  pang:[['black',50],['slow',12],['drag',16],['liftSink',22]],
+  gold:[['black',42],['slow',18],['drag',14],['liftSink',26]],
+  mako:[['black',52],['slow',10],['drag',24],['liftSink',14]],
+  loach:[['black',28],['slow',36],['drag',22],['liftSink',14]],
+  carp:[['black',24],['slow',44],['drag',8],['liftSink',24]],
+  koi:[['black',28],['slow',22],['drag',10],['liftSink',40]],
+  deep:[['black',30],['slow',42],['drag',8],['liftSink',20]],
+  mandarin:[['black',58],['slow',10],['drag',26],['liftSink',6]],
+  yellowcat:[['black',32],['slow',42],['drag',18],['liftSink',8]],
+  shrimp:[['black',34],['slow',18],['drag',40],['liftSink',8]],
+  crayfish:[['black',32],['slow',18],['drag',42],['liftSink',8]],
+  crab:[['black',30],['slow',20],['drag',42],['liftSink',8]]
+ },
+ leadWeights:{
+  default:[['tap',34],['jitter',8],['lift',20],['drift',16]],
+  loach:[['tap',26],['jitter',24],['lift',12],['drift',20]],
+  carp:[['tap',36],['jitter',4],['lift',32],['drift',12]],
+  koi:[['tap',28],['jitter',4],['lift',44],['drift',12]],
+  deep:[['tap',30],['jitter',4],['lift',30],['drift',14]],
+  mandarin:[['tap',28],['jitter',8],['lift',14],['drift',36]],
+  mako:[['tap',26],['jitter',12],['lift',16],['drift',36]],
+  gold:[['tap',34],['jitter',8],['lift',24],['drift',20]],
+  shrimp:[['tap',20],['jitter',40],['lift',10],['drift',30]],
+  crayfish:[['tap',20],['jitter',38],['lift',8],['drift',34]],
+  crab:[['tap',20],['jitter',36],['lift',10],['drift',34]]
+ },
+ // 有效提竿窗口（占终局时长比例）
+ windows:{black:[.08,.72],slow:[.45,.88],drag:[.20,.82],liftSink:[.55,.90]},
+ ampScale:{shrimp:.62,crayfish:.64,crab:.68,deep:1.08,mandarin:1.02,koi:1.04,default:1}
+}
+function bitePickIntent(kind){
+ if(bitePlanCfg.forceIntent)return bitePlanCfg.forceIntent
+ const p=bitePlanCfg.intents[kind]||bitePlanCfg.intents.default
+ return pick(Math.random,[['take',p.take],['nibble',p.nibble],['feint',p.feint]])
+}
+function biteMakeLead(kind){
+ const type=pick(Math.random,bitePlanCfg.leadWeights[kind]||bitePlanCfg.leadWeights.default)
+ if(type==='tap'){const n=1+Math.floor(Math.random()*4);return {type,n,dur:.34+n*.16+Math.random()*.12,amp:1.4+Math.random()*1.2}}
+ if(type==='lift')return {type,dur:.38+Math.random()*.3,amp:1.25+Math.random()*.8}
+ if(type==='drift')return {type,dur:.4+Math.random()*.35,dist:7+Math.random()*7,side:Math.random()<.5?-1:1}
+ const n=3+Math.floor(Math.random()*3)
+ return {type:'jitter',n,dur:.42+Math.random()*.28,amp:.8+Math.random()*.7}
+}
+function biteMakeLeads(kind,intent){
+ const r=Math.random()
+ const count=intent==='take'?(r<.16?0:r<.7?1:2):intent==='nibble'?(r<.55?1:2):(r<.6?0:1)
+ return Array.from({length:count},()=>biteMakeLead(kind))
+}
+function biteMakeFinal(kind,feint){
+ const scale=bitePlanCfg.ampScale[kind]??bitePlanCfg.ampScale.default
+ const kb=visitKinds[kind]?.bite||.9
+ if(feint){
+  const type=bitePlanCfg.forceSignal||pick(Math.random,[['black',55],['liftSink',20],['drag',25]])
+  const dur=.2+Math.random()*.14
+  if(type==='drag')return {type,dur,amp:(2.3+Math.random()*.5)*scale,pull:62,side:Math.random()<.5?-1:1,rise:0,window:[.08,.72],feint:true}
+  if(type==='liftSink')return {type,dur:dur+.04,amp:(4.2+Math.random()*.6)*scale,rise:(1.2+Math.random()*.7)*Math.min(1,scale),pull:0,side:1,window:[.08,.72],feint:true}
+  return {type,dur,amp:(4.3+Math.random()*.8)*scale,pull:0,side:1,rise:0,window:[.08,.72],feint:true}
+ }
+ if(kind==='crayfish'&&!bitePlanCfg.forceSignal)
+  return {type:'clamp',dur:1.12+Math.random()*.24,amp:3.9,pull:6,window:[.2,.84]}
+ const type=bitePlanCfg.forceSignal||pick(Math.random,bitePlanCfg.finals[kind]||bitePlanCfg.finals.default)
+ const r=Math.random()
+ let dur,amp,rise=0,pull=0
+ const side=Math.random()<.5?-1:1
+ if(type==='black'){dur=clamp(kb*(.48+r*.24),.3,.85);amp=(4.45+r*.9)*scale}
+ else if(type==='slow'){dur=clamp(kb*(1.0+r*.5),.85,2.5);amp=(3.3+r*.8)*scale}
+ else if(type==='drag'){dur=clamp(kb*(.7+r*.35),.55,1.4);amp=(2.4+r*.7)*scale;pull=40+16*scale*(.8+r*.5)}
+ else{dur=clamp(kb*(1.1+r*.45),.95,2.1);amp=(4.5+r*.8)*scale;rise=(1.5+r*.9)*Math.min(1,scale)}
+ const win=bitePlanCfg.windows[type]
+ return {type,dur,amp,rise,pull,side,window:[win[0],win[1]]}
+}
+function bitePrepareVisit(w,v){
+ if(!v||v.plan)return v
+ const kind=v.fish.kind
+ v.sig=null
+ if(window.__forceTake===true){
+  v.plan={intent:'take',leads:[{type:'tap',n:2,dur:.72,amp:2.2,old:true}],
+   final:{type:'black',dur:.52,amp:4.45,old:true,window:[.08,.72]},window:[.08,.72],forced:true}
+  return v
+ }
+ const intent=bitePickIntent(kind)
+ const plan={intent,leads:biteMakeLeads(kind,intent),final:null,window:[.08,.72]}
+ if(intent!=='nibble'){
+  plan.final=biteMakeFinal(kind,intent==='feint')
+  plan.window=plan.final.window
+ }
+ v.plan=plan
+ return v
+}
+function biteInStrikeWindow(v){
+ if(v?.state!=='bite'||!v.plan||v.plan.intent!=='take')return false
+ const s=v.sig
+ if(!s||s.stage!=='final')return false
+ const u=s.t/(v.plan.final?.dur||1)
+ return u>=v.plan.window[0]&&u<=v.plan.window[1]
+}
+// 把"希望浮漂下沉/顶起多少"换算成鱼饵需要被拉动的位移（世界单位）。
+// 浮漂位移只由鱼饵实际位移经子线传导（见 sinkBait），这里不再直接写浮漂状态。
+function biteTugToOffsetY(w,T){
+ const r=floatConfig.leader*clamp(w.bait?.depth||1,0,1)
+ if(T>=0)return T*(r*.12)/4.6
+ return T/.62
+}
+function biteApplyLead(w,seg,u){
+ const f=Math.sin(PI*u)
+ if(seg.old){
+  const p=Math.max(0,sin(tau*2*u+.55*sin(u*7)))**2*Math.min(1,(1-u)/.08)
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,2.2*p)
+  w.pullX=(w.pullX||0)+.32*sin(tau*2*u+1.1)*p
+  return
+ }
+ const ramp=Math.min(1,u/.06)*Math.min(1,(1-u)/.08)
+ if(seg.type==='tap'){
+  // 啄饵：鱼头一下一下把饵往下带，附带一点横向摆头；浮漂随之点动/轻顿
+  const p=Math.max(0,sin(tau*seg.n*u+.45*sin(u*6)))**2*ramp
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,seg.amp*1.35*p)
+  w.pullX=(w.pullX||0)+seg.amp*.34*Math.sin(tau*seg.n*u+1.15)*p
+ }else if(seg.type==='lift'){
+  // 顶漂前导：鱼把饵轻轻向上含起，漂被线带着上顶
+  const g=f*ramp
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,-seg.amp*.85*g)
+  w.pullX=(w.pullX||0)+seg.amp*.2*Math.sin(tau*u*1.5)*g
+ }else if(seg.type==='drift'){
+  // 走漂：鱼横向拖饵，鱼饵先被拉离漂下，子线绷直后浮漂跟着横移
+  const g=Math.pow(f,.85)
+  w.pullX=(w.pullX||0)+seg.side*seg.dist*.75*g
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,.5*g*1.1)
+ }else{
+  // 细碎抖：鱼嘴快速吞吐/摆头，饵在水中小幅横抖并带细小下点
+  const env=f*ramp,n=seg.n
+  const shake=Math.sin(tau*n*u+.35*Math.sin(u*9))
+  w.pullX=(w.pullX||0)+seg.amp*2.2*shake*env
+  const nip=Math.abs(Math.sin(tau*n*u+.8))
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,seg.amp*1.2*nip*env)
+ }
+}
+function biteApplyFinal(w,fin,u){
+ if(fin.old){
+  const tt=u*fin.dur
+  const env=smooth(tt/.12)*(1-smooth((u-.8)/.2))
+  const T=(4.45+.28*Math.sin(tt*24))*env
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,T*1.1)
+  w.pullX=(w.pullX||0)+.28*Math.sin(tt*31)*env
+  return
+ }
+ const r=floatConfig.leader*clamp(w.bait?.depth||1,0,1)
+ if(fin.type==='black'){
+  // 黑漂：鱼咬实后猛地下沉，饵被迅速拖向深处并左右挣动；漂被拉入水下
+  const env=smooth(u/.16)*(1-smooth((u-.86)/.14)),tt=u*fin.dur
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,fin.amp*env*1.1)
+  w.pullX=(w.pullX||0)+fin.side*.32*Math.sin(tt*30+1.2)*env
+ }else if(fin.type==='slow'){
+  // 慢阴漂：饵被持续、缓缓地往下拖，漂随之一点点没入
+  const env=smooth((u-.04)/.34)*(1-smooth((u-.88)/.12)),tt=u*fin.dur
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,fin.amp*env*1.1)
+  w.pullX=(w.pullX||0)+fin.side*(r*.12)*.55*Math.sin(tau*u*1.5)*env
+ }else if(fin.type==='drag'){
+  // 拖漂：鱼横向发力，饵先被拖开一段，子线绷直后浮漂跟着被拖走
+  const env=smooth(u/.22)*(1-smooth((u-.86)/.14))
+  w.pullX=(w.pullX||0)+fin.side*fin.pull*.14*env
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,fin.amp*.34*env*1.1)
+ }else{
+  // 先顶后沉：鱼先把饵向上顶起（漂上顶），再低头把饵拖向深处（漂下顿）
+  const T=u<.30?-fin.rise*Math.sin(PI*u/.30):fin.amp*smooth((u-.30)/.16)*(1-smooth((u-.9)/.1))
+  w.pullY=(w.pullY||0)+biteTugToOffsetY(w,T*(T>=0?1.1:1))
+  w.pullX=(w.pullX||0)+fin.side*(r*.12)*.4*Math.sin(tau*u*2)*Math.sin(PI*u)
+ }
+}
+// 鱼吃饵时身体随发力联动：拉得越猛摆尾越急，身体顺着受力方向轻弓；
+// 横向被拖走时鱼头跟着转向，让"鱼在叼着饵扯"的感觉更具体。
+function biteFishEffort(w,v,dt){
+ const f=v.fish,b=w.bait,r=floatConfig.leader*clamp(b.depth||1,0,1)
+ const ox=w.pullX||0,oy=w.pullY||0
+ const effort=clamp(Math.hypot(ox,oy)/Math.max(1,r*.12),0,1.8)
+ const sp=Math.hypot(b.vx||0,b.vy||0)
+ f.beat+=dt*(effort*11+Math.min(6,sp*.06))
+ const bend=clamp(ox*.022+(b.vx||0)*.006,-.42,.42)
+ f.curve+=(bend-f.curve)*(1-Math.exp(-dt*10))
+ if(Math.abs(b.vx||0)>Math.max(9,Math.abs(b.vy||0)*.85)){
+  const want=Math.atan2(b.vy||0,b.vx||0)
+  const delta=atan2(sin(want-f.heading),cos(want-f.heading))
+  const rate=clamp(delta*2.4,-1.7,1.7)*Math.min(1,Math.abs(b.vx)/55)
+  f.heading+=rate*dt;f.yaw=rate
+ }
+ // 嘴始终贴着被拉动的饵：鱼头先发力带走鱼饵，避免饵跑在前面像被无形力量拽走
+ const m=fishMouth(f)
+ f.x+=w.bait.x-m.x;f.y+=w.bait.y-m.y
+}
+// 驱动前导与终局（probe/feint/bite 三态）；返回 true 表示本帧已处理。
+function biteSignalStep(w,v,dt){
+ const plan=v.plan,k=v.k,f=v.fish
+ if(!v.sig)v.sig={stage:'lead',idx:0,t:0}
+ const s=v.sig
+ s.t+=dt
+ if(s.stage==='lead'){
+  const seg=plan.leads[s.idx]
+  if(seg){
+   const u=clamp(s.t/seg.dur,0,1)
+   biteApplyLead(w,seg,u)
+   if(s.t>=seg.dur){s.idx++;s.t=0}
+  }else{
+   if(plan.intent==='nibble'){leaveFloat(w,false);return true}
+   s.stage=plan.intent==='feint'?'feint':'final';s.t=0
+   v.state=s.stage==='feint'?'feint':'bite'
+   ripple(w.x,w.y,plan.intent==='feint'?14:24)
+  }
+ }
+ if(s.stage==='final'||s.stage==='feint'){
+  const u=clamp(s.t/plan.final.dur,0,1)
+  if(plan.final.type==='clamp'){
+   const grip=smooth(clamp(u/.2,0,1))
+   w.pullX=v.side*grip*(plan.final.pull+1.7*sin(u*PI*4))
+   w.pullY=biteTugToOffsetY(w,grip*(plan.final.amp+.42*sin(u*PI*6)))
+  }else biteApplyFinal(w,plan.final,u)
+  if(u>=1){
+   if(s.stage==='feint'){leaveFloat(w,true);return true}
+   takeBait(w,'miss')       // 真口窗口已过：鱼吞饵离场，本竿饵没了
+   leaveFloat(w,true)
+   return true
+  }
+ }
+ swimToFloat(f,w.bait.x,w.bait.y,k.speed,k.turn,dt,true)
+ biteFishEffort(w,v,dt)
+ return true
+}function biteSpookFish(w){
+ const v=w?.visitor
+ if(!v)return false
+ const f=v.fish
+ f.panic=Math.max(f.panic,f.kind==='silver'?.88:.6)
+ f.fright={x:w.bait.x,y:w.bait.y}
+ ripple(w.x,w.y,18)
+ leaveFloat(w,true)
+ return true
+}
+
+// —— 接入：来意抽签、漂相播放、提竿窗口、空竿惊走、提竿吞饵 ——
+const biteBaseNoticeFloat=noticeFloat
+noticeFloat=function(w){
+ biteBaseNoticeFloat(w)
+ if(w?.visitor&&!w.visitor.plan)bitePrepareVisit(w,w.visitor)
+}
+const biteBaseUpdateVisit=updateVisit
+updateVisit=function(dt){
+ const w=rig.water
+ if(w){w.pullX=0;w.pullY=0}
+ const v=w?.visitor
+ if(v?.plan&&['probe','feint','bite'].includes(v.state)){
+  updateHiddenCast(dt)
+  v.age+=dt
+  const f=v.fish,k=v.k,dist=hypot(f.x-w.bait.x,f.y-w.bait.y)
+  if(!fish.includes(f)||f.panic>0||dist>k.range*1.4||v.age>14){leaveFloat(w,false);return}
+  biteSignalStep(w,v,dt)
+  return
+ }
+ biteBaseUpdateVisit(dt)
+}
+const biteBasePressCast=pressCast
+pressCast=function(id,e){
+ const w=rig.water
+ if(rig.state==='wait'&&w){
+  const v=w.visitor
+  if(v?.plan){
+   if(v.state==='feint'){biteSpookFish(w);return}
+   if(v.state==='bite'){
+    if(biteInStrikeWindow(v))return biteBasePressCast(id,e)
+    const u=(v.sig?.t||0)/(v.plan.final?.dur||1)
+    if(u>v.plan.window[1])takeBait(w,'late')
+    biteSpookFish(w)
+    return
+   }
+  }
+ }
+ return biteBasePressCast(id,e)
+}
+const biteBaseStrike=strike
+strike=function(id){
+ const l=rig.water?.lure
+ if(l&&l.state!=='gone')l.state='taken'
+ return biteBaseStrike(id)
+}
+// 饵相对垂挂点运动，子线只给下一帧 updateFloat 施力，统一处理水阻、竿线和岸边碰撞。
+sinkBait=function(dt){
+ const w=rig.water,b=w?.bait,k=floatConfig
+ if(!w||!b)return
+ b.depth=smooth(rig.age/k.sinkTime)
+ b.vx=b.vx??0;b.vy=b.vy??0
+ const r=k.leader*b.depth
+ const flow=currentAt(w.x,w.y)
+ const lean=clamp(flow.dx*.32,-r*.28,r*.28)
+ const bobMix=smooth(clamp((b.depth-.3)/.7,0,1))
+ const restX=w.x+lean,restY=w.y+w.dip*bobMix+r*.84
+ // 鱼饵随初始下沉/浮漂锚点位移一起平移，弹簧只负责鱼口拉的偏移，避免下沉阶段被误算成顶漂
+ if(w._baitRestX!=null){b.x+=restX-w._baitRestX;b.y+=restY-w._baitRestY}
+ else{b.x+=lean;b.y+=w.dip*bobMix+r*.84}
+ w._baitRestX=restX;w._baitRestY=restY
+ // 1) 鱼口通过 pullX/pullY 给鱼饵目标位移；饵用弹簧跟着走，真的在水里被拉动
+ const tx=restX+(w.pullX||0),ty=restY+(w.pullY||0)
+ // 临界阻尼的解析步进，保留换向速度。先软化大幅拉扯，避免鱼嘴撞上硬限位。
+ const slackX=r*.22,maxDive=r*.12
+ const reach=Math.max(.01,r*.39)
+ const goalX=restX+reach*Math.tanh((tx-restX)/reach)
+ const goalY=Math.min(ty,restY+maxDive)
+ const rate=54,decay=Math.exp(-rate*dt)
+ const ax=b.vx+rate*(b.x-goalX),ay=b.vy+rate*(b.y-goalY)
+ b.x=goalX+(b.x-goalX+ax*dt)*decay
+ b.y=goalY+(b.y-goalY+ay*dt)*decay
+ b.vx=(b.vx-rate*ax*dt)*decay
+ b.vy=(b.vy-rate*ay*dt)*decay
+ if(r<=.5){
+  // 刚入水、子线还没沉开：饵贴着垂挂点，不响应鱼口也不拖动浮漂
+  b.x=restX;b.y=restY;b.vx=0;b.vy=0
+  w._baitRestX=restX;w._baitRestY=restY
+  w.lineTug=0;w.tug=0;w.leaderTaut=0
+  b.dir=atan2(b.y-w.y,b.x-w.x);return
+ }
+ // 保留岸线和总长约束，只消除沿线向外的速度，允许饵沿弧线摆动。
+ b.y=clamp(b.y,bank(b.x,-1)+5,bank(b.x,1)-5)
+ const dx=b.x-w.x,dy=b.y-w.y,d=hypot(dx,dy)
+ if(d>r){
+  const ux=dx/d,uy=dy/d,out=Math.max(0,b.vx*ux+b.vy*uy)
+  b.x=w.x+ux*r;b.y=w.y+uy*r
+  b.vx-=ux*out;b.vy-=uy*out
+ }
+ const finX=b.x-restX,finY=b.y-restY
+ // 先收余线，再逐渐加载。横拖靠水阻限速，松口后由原有竿线回弹。
+ if(r>4){
+  const side=smooth((Math.abs(finX)/slackX-.45)/1.05)
+  const dive=smooth((finY/maxDive-.65)/.35)
+  // 下一帧水阻按 exp(-4dt) 衰减，补偿力在一帧内持续作用的时间。
+  const impulse=Math.expm1(4*dt)/4
+  w.vx+=Math.sign(finX)*side*104*impulse
+  w.vy+=dive*13*impulse
+ }
+ const down=clamp(finY,0,maxDive),up=Math.max(0,-finY)
+ const tugTarget=r>.5?(down/maxDive)*4.6-up*.62:0
+ const taut=clamp(Math.max(Math.abs(finX)/slackX,down/maxDive,up*.25),0,1)
+ const sm=1-Math.exp(-dt*24),tsm=1-Math.exp(-dt*18)
+ w.lineTug=(w.lineTug??0)+(tugTarget-(w.lineTug??0))*sm
+ if(Math.abs(w.lineTug)<.004)w.lineTug=0
+ w.tug=w.lineTug
+ // 每次鱼把饵拉得足够重、线把浮漂拉出明显顿感时，在浮漂处补一圈小水纹
+ if(w._ripArmed!==false&&w.tug>1.15&&w.lure?.state==='bait'){ripple(w.x,w.y,8+4*Math.min(1,w.tug/4));w._ripArmed=false}
+ else if(w.tug<.45||w.lure?.state!=='bait')w._ripArmed=true
+ w.leaderTaut=(w.leaderTaut??0)+(taut-(w.leaderTaut??0))*tsm
+ b.dir=atan2(b.y-w.y,b.x-w.x)
+}// 遛鱼朝向修正：原逻辑在目标点几乎不动（速度 ≤2）时把鱼头猛掰向竿边，
+// 与绕圈切线方向反复打架造成原地快速正反掉头；现在只在刺鱼瞬间转向蛙，
+// 遛鱼时速度过小就保持当前朝向，不再切换目标。
+moveHookedFish=function(w,u,v,dt,effort){
+ const f=w.visitor.fish,oldX=f.x,oldY=f.y
+ const dx=u-w.bait.x,dy=v-w.bait.y,speed=hypot(dx,dy)/dt
+ const striking=rig.state==='strike'
+ let dir=null
+ if(striking)dir=atan2(y-v,x-u)
+ // 遛鱼目标接近静止时位移方向会被数值噪声放大成乱转；只在速度够大时采样，
+ // 并对方向做平滑，低俗时保持上一方向，不再瞬切向竿边。
+ else{
+  // 对目标速度矢量做平滑再取方向：单帧位移在转向轴附近只有零点几像素，
+  // 直接 atan2 会被数值噪声放大成 180° 乱跳，进而让鱼原地正反掉头。
+  const h=w.fight
+  if(h){
+   const e=1-Math.exp(-dt*10),vx=dx/dt,vy=dy/dt
+   h.mvx=(h.mvx??vx)+(vx-(h.mvx??vx))*e
+   h.mvy=(h.mvy??vy)+(vy-(h.mvy??vy))*e
+   if(hypot(h.mvx,h.mvy)>5)dir=atan2(h.mvy,h.mvx)
+  }
+ }
+ let rate=0
+ if(dir!==null){
+  const delta=dir-f.heading
+  rate=clamp(atan2(sin(delta),cos(delta))*5,-w.visitor.k.turn,w.visitor.k.turn)
+ }
+ f.yaw=rate
+ f.heading+=rate*dt
+ f.pace+=(speed+effort*24-f.pace)*(1-Math.exp(-dt*9))
+ f.beat+=dt*(5+effort*14+Math.min(9,speed*4/f.size))
+ f.curve+=(clamp(rate*f.size/Math.max(f.pace,22),-1.35,1.35)-f.curve)*(1-Math.exp(-8*dt))
+ const mouth=fishMouth(f)
+ f.x+=u-mouth.x;f.y+=v-mouth.y
+ f.vx=(f.x-oldX)/dt;f.vy=(f.y-oldY)/dt
+ if(f.trail)followHead(f,hypot(f.x-oldX,f.y-oldY))
+ f.depth=.12+.14*effort
+ w.bait.x=u;w.bait.y=v
+ towFloat(w,dt)
+}
+// 空饵（饵被吞掉）时：水下子线照常保留，末端露出空鱼钩，提示玩家收线重新上饵。
+// 钩子按水下质感绘制：压暗、低饱和、与子线同一套水色，不加光圈或高亮描边，避免像浮在水面。
+function drawBareHook(w){
+ const b=w.bait,q=clamp(b.depth,0,1)
+ if(q<=.02)return
+ c.save()
+ c.globalAlpha*=.62*q
+ c.translate(b.x,b.y)
+ c.rotate(Math.sin(t*1.8)*.08+.34)
+ c.scale(.82,.82)
+ c.lineCap='round';c.lineJoin='round'
+ const stroke=(lw,color)=>{c.lineWidth=lw;c.strokeStyle=color;c.stroke()}
+ // 钩眼固定在子线末端 b 点，钩身自然垂在下方
+ c.beginPath();c.moveTo(0,.3);c.lineTo(0,3.9)
+ c.bezierCurveTo(0,6.4,-3.4,6.4,-3.4,3.9)
+ c.lineTo(-3.4,3.0)
+ stroke(2.1,'rgba(7,46,54,.72)');stroke(.95,'rgba(169,208,195,.78)')
+ c.beginPath();c.moveTo(-3.4,3.0);c.lineTo(-4.8,2.3)
+ stroke(.9,'rgba(186,216,202,.72)')
+ oval(0,0,.92,.92,'rgba(10,48,55,.8)')
+ oval(0,0,.44,.44,'rgba(188,222,206,.72)')
+ c.restore()
+}// 水下子线：随鱼饵位移立即改变走向；受力越紧越直、越亮，松时保留一点自然弧度。
+drawLeader=function(){
+ const w=rig.water
+ if(!w?.bait)return
+ const b=w.bait,entry=lineEntry(w),taut=clamp(w.leaderTaut??0,0,1)
+ const sag=(1-clamp(w.tension,0,1))*4*(1-w.lift)*(1-taut*.96)
+ c.save()
+ c.globalAlpha=.78*clamp(b.depth,0,1)*(1+.12*taut)
+ c.beginPath();c.moveTo(entry.x,entry.y)
+ c.quadraticCurveTo((entry.x+b.x)/2+sag*.95,(entry.y+b.y)/2+sag,b.x,b.y)
+ c.lineWidth=1.55+.15*taut;c.strokeStyle='#0849589c';c.stroke()
+ c.lineWidth=.8+.12*taut;c.strokeStyle='#cdf8d6d9';c.stroke()
+ if(baitVisible(w)){
+  c.translate(b.x,b.y)
+  c.scale(floatConfig.baitScale,floatConfig.baitScale)
+  oval(-1,2,3,1.7,'#12464b63')
+  oval(0,0,2.6,1.85,'#714b33',.45)
+  oval(.2,-.4,1.9,1.25,'#e9ac59',.45)
+  oval(.7,-.7,.7,.55,'#fff2bb')
+ }
+ c.restore()
+ if(rig.state==='wait'&&w.lure?.state==='gone')drawBareHook(w)
+}
+const biteBaseFightHint=fightHint
+fightHint=function(text){
+ const w=rig.water,v=w?.visitor
+ if(rig.state==='wait'&&w?.lure){
+  if(w.lure.state==='gone')text='饵被吃掉了　·　收线重新上饵'
+  else if(v?.plan&&v.state==='bite'){
+   const p=v.plan,u=(v.sig?.t||0)/(p.final?.dur||1)
+   if(biteInStrikeWindow(v))text='提竿！　点击 / 空格'
+   else if(u>p.window[1])text='慢了一步　饵被吃掉了'
+   else text={clamp:'小龙虾正在夹饵　等它夹稳',liftSink:'先顶漂　等它再沉下去',slow:'慢阴漂　等沉稳再提',drag:'走漂了　看准再提',black:'浮漂下沉　看准再提'}[p.final.type]||text
+  }
+ }
+ biteBaseFightHint(text)
+}
 // 跳荷叶：点击/按 K 出光圈，指向或拖动选落脚荷叶，松手/点击起跳；支持自动连跳与荷叶补位。
 const hopConfig={reach:waterConfig.launch*waterConfig.flight,edge:.8,snap:20,dragScale:1.8,
  chainFlight:.38,relayDelay:.42,relayArrive:.97,camBias:.7,chainPause:.06,planRefresh:.25,edgeZone:26,edgePan:.9,maxRelay:64}
